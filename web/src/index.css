@@ -133,3 +133,48 @@
     @apply font-sans;
     }
 }
+/* Data-viz roles. Categorical slots follow a fixed, CVD-validated order (light and dark
+   stepped separately); status colors are reserved for state and never used as a series. */
+:root {
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-7: #6250d6;
+  --series-8: #e34948;
+  --series-other: #898781;
+  --viz-foreign: #898781;
+  --viz-track: #e1e0d9;
+  --viz-accent: #2a78d6;
+  --viz-accent-track: #cde2fb;
+  --status-good: #0ca30c;
+  --status-warning: #fab219;
+  --status-serious: #ec835a;
+  --status-critical: #d03b3b;
+}
+.dark {
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #008300;
+  --series-7: #9085e9;
+  --series-8: #e66767;
+  --viz-track: #2c2c2a;
+  --viz-accent: #3987e5;
+  /* A faint accent step near the surface; a saturated track would read as a full bar. */
+  --viz-accent-track: color-mix(in oklab, #3987e5 24%, #1a1a19);
+}
+
+/* Foreign (unmanaged) memory: muted fill with the 45° line texture so it never reads as a series. */
+.viz-foreign-fill {
+  background-color: var(--viz-foreign);
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgb(255 255 255 / 0.35) 0 1.5px,
+    transparent 1.5px 5px
+  );
+}
