@@ -1,0 +1,44 @@
+import { formatBytes, formatDuration, formatRatio, secondsSince } from './format'
+
+describe('formatBytes', () => {
+  it.each([
+    [null, '—'],
+    [0, '0 B'],
+    [512, '512 B'],
+    [1536, '1.5 KiB'],
+    [85_520_809_984, '79.6 GiB'],
+  ])('%s -> %s', (input, expected) => {
+    expect(formatBytes(input)).toBe(expected)
+  })
+})
+
+describe('formatRatio', () => {
+  it('formats fractions as percentages', () => {
+    expect(formatRatio(0.251)).toBe('25%')
+    expect(formatRatio(0.251, 1)).toBe('25.1%')
+    expect(formatRatio(undefined)).toBe('—')
+  })
+})
+
+describe('formatDuration', () => {
+  it.each([
+    [0.123, '123 ms'],
+    [5.25, '5.3 s'],
+    [42, '42 s'],
+    [125, '2m 5s'],
+    [3_725, '1h 2m'],
+    [90_000, '1d 1h'],
+    [-1, '—'],
+  ])('%s -> %s', (input, expected) => {
+    expect(formatDuration(input)).toBe(expected)
+  })
+})
+
+describe('secondsSince', () => {
+  it('computes elapsed seconds', () => {
+    const now = Date.parse('2026-11-24T12:00:10Z')
+    expect(secondsSince('2026-11-24T12:00:00Z', now)).toBe(10)
+    expect(secondsSince('garbage', now)).toBeNull()
+    expect(secondsSince(null, now)).toBeNull()
+  })
+})

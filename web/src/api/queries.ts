@@ -1,0 +1,287 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { ApiError, backendClient, unwrap } from './client'
+import type { GpuRequest, InstanceSpec, InstanceSpecPatch, InstanceStatus, Scope } from './types'
+import { backendKeys } from './backends'
+import { instancePollMs } from '@/lib/status'
+import { useEventStream } from './events'
+
+export const queryKeys = {
+  backend: (b: string) => ['backend', b] as const,
+  summary: (b: string) => ['backend', b, 'summary'] as const,
+  gpus: (b: string) => ['backend', b, 'gpus'] as const,
+  gpu: (b: string, uuid: string) => ['backend', b, 'gpus', uuid] as const,
+  nodes: (b: string) => ['backend', b, 'nodes'] as const,
+  instances: (b: string) => ['backend', b, 'instances'] as const,
+  instance: (b: string, ref: string) => ['backend', b, 'instances', ref] as const,
+  instanceSub: (b: string, ref: string, sub: string, ...rest: unknown[]) =>
+    ['backend', b, 'instances', ref, sub, ...rest] as const,
+  plan: (b: string, gpu: GpuRequest) => ['backend', b, 'plan', gpu] as const,
+}
+
+export function useMetricsSummary(backend: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.summary(backend),
+    queryFn: () => unwrap(backendClient(backend).GET('/api/v1/metrics/summary')),
+    refetchInterval: 5_000,
+    enabled,
+  })
+}
+
+export function useGpus(backend: string) {
+  return useQuery({
+    queryKey: queryKeys.gpus(backend),
+    queryFn: () => unwrap(backendClient(backend).GET('/api/v1/gpus')).then((r) => r.items),
+    refetchInterval: 5_000,
+  })
+}
+
+export function useGpu(backend: string, uuid: string) {
+  return useQuery({
+    queryKey: queryKeys.gpu(backend, uuid),
+    queryFn: () =>
+      unwrap(backendClient(backend).GET('/api/v1/gpus/{uuid}', { params: { path: { uuid } } })),
+    refetchInterval: 5_000,
+  })
+}
+
+export function useNodes(backend: string) {
+  return useQuery({
+    queryKey: queryKeys.nodes(backend),
+    queryFn: () => unwrap(backendClient(backend).GET('/api/v1/nodes')).then((r) => r.items),
+    refetchInterval: 30_000,
+  })
+}
+
+export function useInstances(backend: string) {
+  return useQuery({
+    queryKey: queryKeys.instances(backend),
+    queryFn: () => unwrap(backendClient(backend).GET('/api/v1/instances')).then((r) => r.items),
+    refetchInterval: 3_000,
+  })
+}
+
+export function useInstance(backend: string, ref: string) {
+  return useQuery({
+    queryKey: queryKeys.instance(backend, ref),
+    queryFn: () =>
+      unwrap(
+        backendClient(backend).GET('/api/v1/instances/{ref}', { params: { path: { ref } } }),
+      ),
+    refetchInterval: (q) => instancePollMs(q.state.data?.status),
+  })
+}
+
+export function useInstanceMetrics(backend: string, ref: string, status?: InstanceStatus) {
+  return useQuery({
+    queryKey: queryKeys.instanceSub(backend, ref, 'metrics'),
+    queryFn: () =>
+      unwrap(
+        backendClient(backend).GET('/api/v1/instances/{ref}/metrics', {
+          params: { path: { ref } },
+        }),
+      ),
+    refetchInterval: instancePollMs(status),
+  })
+}
+
+export function useInstanceRuns(backend: string, ref: string) {
+  return useQuery({
+    queryKey: queryKeys.instanceSub(backend, ref, 'runs'),
+    queryFn: () =>
+      unwrap(
+        backendClient(backend).GET('/api/v1/instances/{ref}/runs', { params: { path: { ref } } }),
+      ).then((r) => r.items),
+    refetchInterval: 10_000,
+  })
+}
+
+export function useInstanceEvents(backend: string, ref: string) {
+  return useEventStream(queryKeys.instanceSub(backend, ref, 'events'), (afterId, limit) =>
+    unwrap(
+      backendClient(backend).GET('/api/v1/instances/{ref}/events', {
+        params: { path: { ref }, query: { limit, after_id: afterId } },
+      }),
+    ),
+  )
+}
+
+export function useInstanceLogs(
+  backend: string,
+  ref: string,
+  opts: { tail: number; run?: number; follow: boolean },
+) {
+  return useQuery({
+    queryKey: queryKeys.instanceSub(backend, ref, 'logs', opts.tail, opts.run ?? 'latest'),
+    queryFn: () =>
+      unwrap(
+        backendClient(backend).GET('/api/v1/instances/{ref}/logs', {
+          params: { path: { ref }, query: { tail: opts.tail, run: opts.run } },
+        }),
+      ),
+    refetchInterval: opts.follow ? 3_000 : false,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Dry-run placement; reserves nothing. Errors (422) come back as data so the form can show them. */
+export function usePlan(backend: string, gpu: GpuRequest | null) {
+  return useQuery({
+    queryKey: queryKeys.plan(backend, gpu ?? ({} as GpuRequest)),
+    queryFn: async () => {
+      try {
+        return await unwrap(
+          backendClient(backend).POST('/api/v1/scheduling/plan', { body: gpu! }),
+        )
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 422) {
+          return { schedulable: false, placement: null, reason: e.message }
+        }
+        throw e
+      }
+    },
+    enabled: gpu !== null,
+    placeholderData: keepPreviousData,
+    refetchInterval: 10_000,
+  })
+}
+
+// --- mutations ---------------------------------------------------------------
+
+export type InstanceAction = 'start' | 'stop' | 'restart'
+
+const ACTION_VERB: Record<InstanceAction, string> = {
+  start: 'Start',
+  stop: 'Stop',
+  restart: 'Restart',
+}
+
+function useInvalidateInstances(backend: string) {
+  const qc = useQueryClient()
+  return (ref?: string) => {
+    // exact: the list key prefixes every instance's own queries, which are handled by ref.
+    void qc.invalidateQueries({ queryKey: queryKeys.instances(backend), exact: true })
+    void qc.invalidateQueries({ queryKey: queryKeys.summary(backend) })
+    void qc.invalidateQueries({ queryKey: queryKeys.gpus(backend) })
+    if (ref) void qc.invalidateQueries({ queryKey: queryKeys.instance(backend, ref) })
+  }
+}
+
+export function useInstanceAction(backend: string) {
+  const invalidate = useInvalidateInstances(backend)
+  return useMutation({
+    mutationFn: async (v: { ref: string; action: InstanceAction; graceS?: number }) => {
+      const client = backendClient(backend)
+      const path = { ref: v.ref }
+      if (v.action === 'start') {
+        return unwrap(client.POST('/api/v1/instances/{ref}/start', { params: { path } }))
+      }
+      if (v.action === 'restart') {
+        return unwrap(client.POST('/api/v1/instances/{ref}/restart', { params: { path } }))
+      }
+      return unwrap(
+        client.POST('/api/v1/instances/{ref}/stop', {
+          params: { path, query: { grace_s: v.graceS } },
+        }),
+      )
+    },
+    onSuccess: (_d, v) => toast.success(`${ACTION_VERB[v.action]} requested for ${v.ref}`),
+    onError: (e, v) => toast.error(`${ACTION_VERB[v.action]} ${v.ref} failed`, { description: e.message }),
+    onSettled: (_d, _e, v) => invalidate(v.ref),
+  })
+}
+
+export function useDeleteInstance(backend: string) {
+  const invalidate = useInvalidateInstances(backend)
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { ref: string; force: boolean }) =>
+      unwrap(
+        backendClient(backend).DELETE('/api/v1/instances/{ref}', {
+          params: { path: { ref: v.ref }, query: { force: v.force } },
+        }),
+      ),
+    onSuccess: (_d, v) => {
+      // Drop the instance's cached queries so nothing polls a 404. Deferred one tick so the
+      // caller can navigate away first; removing under a mounted view would refetch it.
+      const key = queryKeys.instance(backend, v.ref)
+      void qc.cancelQueries({ queryKey: key })
+      setTimeout(() => qc.removeQueries({ queryKey: key }), 0)
+      toast.success(`Deleted ${v.ref}`)
+    },
+    onSettled: () => invalidate(),
+  })
+}
+
+export function useCreateInstance(backend: string) {
+  const invalidate = useInvalidateInstances(backend)
+  return useMutation({
+    mutationFn: (v: { spec: InstanceSpec; start: boolean }) =>
+      unwrap(
+        backendClient(backend).POST('/api/v1/instances', {
+          params: { query: { start: v.start } },
+          body: v.spec,
+        }),
+      ),
+    onSuccess: (inst) => toast.success(`Created ${inst.name}`),
+    onSettled: () => invalidate(),
+  })
+}
+
+export function useUpdateInstance(backend: string) {
+  const invalidate = useInvalidateInstances(backend)
+  return useMutation({
+    mutationFn: (v: { ref: string; patch: InstanceSpecPatch }) =>
+      unwrap(
+        backendClient(backend).PATCH('/api/v1/instances/{ref}', {
+          params: { path: { ref: v.ref } },
+          body: v.patch,
+        }),
+      ),
+    onSuccess: (inst) => toast.success(`Updated ${inst.name}`),
+    onSettled: (_d, _e, v) => invalidate(v.ref),
+  })
+}
+
+// --- API keys (admin) --------------------------------------------------------
+
+export function useApiKeys(backend: string, enabled = true) {
+  return useQuery({
+    queryKey: ['backend', backend, 'api-keys'],
+    queryFn: () => unwrap(backendClient(backend).GET('/api/v1/api-keys')).then((r) => r.items),
+    refetchInterval: 30_000,
+    enabled,
+  })
+}
+
+export function useCreateApiKey(backend: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { name: string; scope: Scope }) =>
+      unwrap(
+        backendClient(backend).POST('/api/v1/api-keys', {
+          body: { name: v.name, scopes: [v.scope] },
+        }),
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['backend', backend, 'api-keys'] }),
+  })
+}
+
+export function useRevokeApiKey(backend: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { id: string; name: string }) =>
+      unwrap(
+        backendClient(backend).DELETE('/api/v1/api-keys/{key_id}', {
+          params: { path: { key_id: v.id } },
+        }),
+      ),
+    onSuccess: (_d, v) => toast.success(`Revoked ${v.name}`),
+    onError: (e, v) => toast.error(`Revoking ${v.name} failed`, { description: e.message }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['backend', backend, 'api-keys'] })
+      // Revoking the console's own key changes what it can do on this backend.
+      void qc.invalidateQueries({ queryKey: backendKeys.all })
+    },
+  })
+}
