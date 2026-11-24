@@ -1,9 +1,11 @@
-import { useNavigate } from '@tanstack/react-router'
-import { ChevronsUpDown, Server, Zap } from 'lucide-react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { ChevronsUpDown, Cpu, Server, Zap } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -21,6 +23,10 @@ import {
 import { useBackends } from '@/api/backends'
 import { ReachabilityDot } from '@/components/backend-badges'
 import { ThemeToggle } from '@/components/theme-toggle'
+
+const NAV = [
+  { to: '/b/$backend/gpus', label: 'GPUs', icon: Cpu, exact: false },
+] as const
 
 export function AppSidebar({ backendId }: { backendId: string }) {
   const { data: backends } = useBackends()
@@ -68,7 +74,30 @@ export function AppSidebar({ backendId }: { backendId: string }) {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent />
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {NAV.filter((item) => !('admin' in item) || current?.scopes.includes('admin')).map((item) => (
+                <SidebarMenuItem key={item.to}>
+                  <Link
+                    to={item.to}
+                    params={{ backend: backendId }}
+                    activeOptions={{ exact: item.exact }}
+                  >
+                    {({ isActive }) => (
+                      <SidebarMenuButton isActive={isActive} tooltip={item.label}>
+                        <item.icon />
+                        <span>{item.label}</span>
+                      </SidebarMenuButton>
+                    )}
+                  </Link>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
       <SidebarFooter>
         <ThemeToggle />
       </SidebarFooter>

@@ -2,11 +2,15 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
 } from '@tanstack/react-router'
 import { BackendLayout } from '@/app/backend-layout'
 import { NotFound } from '@/components/not-found'
 import { FleetPage } from '@/features/fleet/fleet-page'
+
+// Feature pages load on demand so the first paint only ships the shell.
+const gpus = () => import('@/features/gpus/gpus-page')
 
 const rootRoute = createRootRoute({
   component: Outlet,
@@ -25,9 +29,24 @@ export const backendRoute = createRoute({
   component: BackendLayout,
 })
 
+const gpusRoute = createRoute({
+  getParentRoute: () => backendRoute,
+  path: '/gpus',
+  component: lazyRouteComponent(gpus, 'GpusPage'),
+})
+
+const gpuDetailRoute = createRoute({
+  getParentRoute: () => backendRoute,
+  path: '/gpus/$uuid',
+  component: lazyRouteComponent(gpus, 'GpuDetailPage'),
+})
+
 const routeTree = rootRoute.addChildren([
   fleetRoute,
-  backendRoute,
+  backendRoute.addChildren([
+    gpusRoute,
+    gpuDetailRoute,
+  ]),
 ])
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' })
