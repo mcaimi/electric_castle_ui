@@ -11,6 +11,9 @@ import { FleetPage } from '@/features/fleet/fleet-page'
 
 // Feature pages load on demand so the first paint only ships the shell.
 const gpus = () => import('@/features/gpus/gpus-page')
+const instances = () => import('@/features/instances/instances-page')
+const instanceDetail = () => import('@/features/instances/instance-detail')
+const instanceForms = () => import('@/features/instances/instance-form-pages')
 
 const rootRoute = createRootRoute({
   component: Outlet,
@@ -41,11 +44,39 @@ const gpuDetailRoute = createRoute({
   component: lazyRouteComponent(gpus, 'GpuDetailPage'),
 })
 
+const instancesRoute = createRoute({
+  getParentRoute: () => backendRoute,
+  path: '/instances',
+  component: lazyRouteComponent(instances, 'InstancesPage'),
+})
+
+const instanceCreateRoute = createRoute({
+  getParentRoute: () => backendRoute,
+  path: '/instances/new',
+  component: lazyRouteComponent(instanceForms, 'InstanceCreatePage'),
+})
+
+const instanceDetailRoute = createRoute({
+  getParentRoute: () => backendRoute,
+  path: '/instances/$ref',
+  component: lazyRouteComponent(instanceDetail, 'InstanceDetailPage'),
+})
+
+const instanceEditRoute = createRoute({
+  getParentRoute: () => backendRoute,
+  path: '/instances/$ref/edit',
+  component: lazyRouteComponent(instanceForms, 'InstanceEditPage'),
+})
+
 const routeTree = rootRoute.addChildren([
   fleetRoute,
   backendRoute.addChildren([
     gpusRoute,
     gpuDetailRoute,
+    instancesRoute,
+    instanceCreateRoute,
+    instanceDetailRoute,
+    instanceEditRoute,
   ]),
 ])
 

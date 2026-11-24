@@ -219,7 +219,13 @@ export function GpuDetailPage() {
                         className="inline-block size-2.5 rounded-[3px]"
                         style={{ backgroundColor: colors.get(r.instance_id) ?? 'var(--series-other)' }}
                       />
-                      {r.instance_name}
+                      <Link
+                        to="/b/$backend/instances/$ref"
+                        params={{ backend, ref: r.instance_name }}
+                        className="hover:underline"
+                      >
+                        {r.instance_name}
+                      </Link>
                     </span>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{formatRatio(r.memory_fraction, 1)}</TableCell>
