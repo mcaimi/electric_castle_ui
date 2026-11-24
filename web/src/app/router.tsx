@@ -15,6 +15,7 @@ const gpus = () => import('@/features/gpus/gpus-page')
 const instances = () => import('@/features/instances/instances-page')
 const instanceDetail = () => import('@/features/instances/instance-detail')
 const instanceForms = () => import('@/features/instances/instance-form-pages')
+const events = () => import('@/features/events/events-page')
 
 const rootRoute = createRootRoute({
   component: Outlet,
@@ -75,6 +76,12 @@ const instanceEditRoute = createRoute({
   component: lazyRouteComponent(instanceForms, 'InstanceEditPage'),
 })
 
+const eventsRoute = createRoute({
+  getParentRoute: () => backendRoute,
+  path: '/events',
+  component: lazyRouteComponent(events, 'EventsPage'),
+})
+
 const routeTree = rootRoute.addChildren([
   fleetRoute,
   backendRoute.addChildren([
@@ -85,6 +92,7 @@ const routeTree = rootRoute.addChildren([
     instanceCreateRoute,
     instanceDetailRoute,
     instanceEditRoute,
+    eventsRoute,
   ]),
 ])
 
