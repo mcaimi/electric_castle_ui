@@ -16,6 +16,7 @@ const instances = () => import('@/features/instances/instances-page')
 const instanceDetail = () => import('@/features/instances/instance-detail')
 const instanceForms = () => import('@/features/instances/instance-form-pages')
 const events = () => import('@/features/events/events-page')
+const apiKeys = () => import('@/features/api-keys/api-keys-page')
 
 const rootRoute = createRootRoute({
   component: Outlet,
@@ -82,6 +83,12 @@ const eventsRoute = createRoute({
   component: lazyRouteComponent(events, 'EventsPage'),
 })
 
+const apiKeysRoute = createRoute({
+  getParentRoute: () => backendRoute,
+  path: '/api-keys',
+  component: lazyRouteComponent(apiKeys, 'ApiKeysPage'),
+})
+
 const routeTree = rootRoute.addChildren([
   fleetRoute,
   backendRoute.addChildren([
@@ -93,6 +100,7 @@ const routeTree = rootRoute.addChildren([
     instanceDetailRoute,
     instanceEditRoute,
     eventsRoute,
+    apiKeysRoute,
   ]),
 ])
 
