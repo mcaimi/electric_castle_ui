@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Boxes, ChevronsUpDown, Cpu, Server, Zap } from 'lucide-react'
+import { Boxes, ChevronsUpDown, Cpu, LayoutDashboard, Server, Zap } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
@@ -25,6 +25,7 @@ import { ReachabilityDot } from '@/components/backend-badges'
 import { ThemeToggle } from '@/components/theme-toggle'
 
 const NAV = [
+  { to: '/b/$backend', label: 'Dashboard', icon: LayoutDashboard, exact: true },
   { to: '/b/$backend/gpus', label: 'GPUs', icon: Cpu, exact: false },
   { to: '/b/$backend/instances', label: 'Instances', icon: Boxes, exact: false },
 ] as const

@@ -10,6 +10,7 @@ import { NotFound } from '@/components/not-found'
 import { FleetPage } from '@/features/fleet/fleet-page'
 
 // Feature pages load on demand so the first paint only ships the shell.
+const dashboard = () => import('@/features/dashboard/dashboard-page')
 const gpus = () => import('@/features/gpus/gpus-page')
 const instances = () => import('@/features/instances/instances-page')
 const instanceDetail = () => import('@/features/instances/instance-detail')
@@ -30,6 +31,12 @@ export const backendRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/b/$backend',
   component: BackendLayout,
+})
+
+const dashboardRoute = createRoute({
+  getParentRoute: () => backendRoute,
+  path: '/',
+  component: lazyRouteComponent(dashboard, 'DashboardPage'),
 })
 
 const gpusRoute = createRoute({
@@ -71,6 +78,7 @@ const instanceEditRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   fleetRoute,
   backendRoute.addChildren([
+    dashboardRoute,
     gpusRoute,
     gpuDetailRoute,
     instancesRoute,
