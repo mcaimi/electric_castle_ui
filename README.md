@@ -26,3 +26,7 @@ cd web && npm run dev                      # Vite on :5173, proxies /ui-api to :
 | Python tests / lint / types | `uv run pytest`, `uv run ruff check .`, `uv run mypy src tests` |
 | Web tests / lint / types | `npm test`, `npm run lint`, `npm run typecheck` (in `web/`) |
 | Regenerate API types | `npm run gen:api` (in `web/`; reads `$EC_OPENAPI_URL`, default `http://localhost:8800/api/v1/openapi.json`) |
+
+## License
+
+This project is licensed under the GPLv3 License
