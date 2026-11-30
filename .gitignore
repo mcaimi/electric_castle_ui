@@ -1,21 +1,6 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-dist/
-build/
-
-# Local configuration (may reference secrets)
-config.toml
-*.key
-
 # Web
 web/node_modules/
 web/dist/
-src/ec_ui/static/
 
 # Editors / OS
 .DS_Store

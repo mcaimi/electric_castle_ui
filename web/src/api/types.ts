@@ -29,7 +29,7 @@ export type ApiKeyCreated = Schemas['ApiKeyCreated']
 
 export type Scope = 'read' | 'write' | 'admin'
 
-/** A configured backend as reported by the console server (never includes URLs or keys). */
+/** A configured backend as reported by the control plane (never includes URLs or keys). */
 export interface BackendStatus {
   id: string
   name: string

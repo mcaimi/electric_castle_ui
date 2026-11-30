@@ -34,7 +34,7 @@ export function FleetPage() {
           <p className="text-muted-foreground text-sm">vLLM managers configured in this console</p>
         </div>
       </div>
-      {error && <p className="text-destructive">Cannot reach the console server: {error.message}</p>}
+      {error && <p className="text-destructive">Cannot reach the control plane: {error.message}</p>}
       {backends?.length === 0 && (
         <p className="text-muted-foreground">
           No backends configured. Add <code>[[backends]]</code> entries to <code>config.toml</code>.

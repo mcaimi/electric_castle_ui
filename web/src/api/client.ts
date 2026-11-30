@@ -2,7 +2,7 @@ import createClient, { type Client } from 'openapi-fetch'
 import type { paths } from './schema'
 import type { BackendStatus, ErrorBody } from './types'
 
-/** Error carrying the electric_castle envelope (also used by the console server). */
+/** Error carrying the electric_castle envelope (also used by the control plane). */
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -21,7 +21,7 @@ export type BackendClient = Client<paths>
 
 const clients = new Map<string, BackendClient>()
 
-/** Typed client for one backend, routed through the console server's proxy. */
+/** Typed client for one backend, routed through the control plane's proxy. */
 export function backendClient(backendId: string): BackendClient {
   let client = clients.get(backendId)
   if (!client) {

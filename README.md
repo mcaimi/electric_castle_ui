@@ -1,31 +1,35 @@
 # electric_castle console
 
-Web console for one or more electric_castle managers. A small FastAPI
-server (`ec-ui`) serves a React/shadcn single-page app and proxies the electric_castle REST API
-on the same origin, injecting each backend's API key server-side.
+Web UI for one or more electric_castle managers: a React/shadcn single-page app.
 
-## Run
+The browser never talks to electric_castle directly. The UI calls `/ui-api/...` on its own
+origin, and [electric_castle_ctrlplane](../electric_castle_ctrlplane) serves the built UI,
+proxies those calls to the configured backends and injects each backend's API key server-side.
+
+## Build
 
 ```bash
-cp config.example.toml config.toml        # add one [[backends]] entry per manager
-export EC_LOCAL_KEY=ec_xxxxxxxx_...        # key referenced by api_key_env
-(cd web && npm ci && npm run build)        # builds into src/ec_ui/static
-uv run ec-ui check-config
-uv run ec-ui serve                         # http://127.0.0.1:8900
+cd web && npm ci && npm run build          # writes web/dist
 ```
+
+Point the control plane at the build with `server.ui_dir` in its `config.toml`
+(for example `ui_dir = "../electric_castle_ui/web/dist"`), then run `ec-ctrlplane serve` there.
 
 ## Develop
 
 ```bash
-uv run ec-ui serve --reload                # console server on :8900
+# in electric_castle_ctrlplane
+uv run ec-ctrlplane serve --reload         # control plane on :8900
+# here
 cd web && npm run dev                      # Vite on :5173, proxies /ui-api to :8900
 ```
 
-| Task | Command |
+Set `$EC_UI_DEV_SERVER` to proxy `/ui-api` to a control plane on another address.
+
+| Task | Command (in `web/`) |
 |---|---|
-| Python tests / lint / types | `uv run pytest`, `uv run ruff check .`, `uv run mypy src tests` |
-| Web tests / lint / types | `npm test`, `npm run lint`, `npm run typecheck` (in `web/`) |
-| Regenerate API types | `npm run gen:api` (in `web/`; reads `$EC_OPENAPI_URL`, default `http://localhost:8800/api/v1/openapi.json`) |
+| Tests / lint / types | `npm test`, `npm run lint`, `npm run typecheck` |
+| Regenerate API types | `npm run gen:api` (reads `$EC_OPENAPI_URL`, default `http://localhost:8800/api/v1/openapi.json`) |
 
 ## License
 
