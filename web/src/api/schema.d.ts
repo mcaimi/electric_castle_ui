@@ -240,6 +240,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gpus/rescan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-enumerate GPUs
+         * @description Ask the vendor library to enumerate devices again and sync the inventory. Use it after changing a MIG layout; the periodic resync (`gpu.inventory_resync_s`) does the same.
+         */
+        post: operations["gpus_rescan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/gpus/{uuid}": {
         parameters: {
             query?: never;
@@ -283,6 +303,80 @@ export interface paths {
         };
         /** Get a node */
         get: operations["nodes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runtimes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List runtimes */
+        get: operations["runtimes_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runtimes/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a runtime */
+        get: operations["runtimes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runtimes/{name}/env": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a runtime's environment
+         * @description Values are returned as configured and may contain secrets.
+         */
+        get: operations["runtimes_env"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runtimes/{name}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List cached models
+         * @description Models in the runtime's Hugging Face hub cache: `HF_HUB_CACHE`, `HF_HOME/hub`, `XDG_CACHE_HOME/huggingface/hub` or `~/.cache/huggingface/hub`, first match wins.
+         */
+        get: operations["runtimes_models"];
         put?: never;
         post?: never;
         delete?: never;
@@ -464,6 +558,38 @@ export interface components {
             /** Revoked At */
             revoked_at: string | null;
         };
+        /** CachedModel */
+        CachedModel: {
+            /** Repo Id */
+            repo_id: string;
+            /**
+             * Size Bytes
+             * @description On-disk size, counting files shared by revisions once.
+             */
+            size_bytes: number;
+            /**
+             * Last Modified
+             * Format: date-time
+             */
+            last_modified: string;
+            /** Revisions */
+            revisions: components["schemas"]["CachedRevision"][];
+        };
+        /** CachedRevision */
+        CachedRevision: {
+            /** Commit */
+            commit: string;
+            /**
+             * Refs
+             * @description Refs pointing at this commit, such as "main".
+             */
+            refs: string[];
+            /**
+             * Last Modified
+             * Format: date-time
+             */
+            last_modified: string;
+        };
         /**
          * DesiredState
          * @enum {string}
@@ -535,6 +661,11 @@ export interface components {
          *     ``fraction``: share GPUs; each of ``count`` GPUs gives ``memory_fraction`` of its total memory
          *     (or ``memory_gib``). ``whole``: ``count`` dedicated GPUs; ``utilization`` overrides the
          *     configured ``--gpu-memory-utilization``. ``count > 1`` means tensor parallelism.
+         *
+         *     ``mig_profile`` asks for one NVIDIA MIG slice of that profile (``"3g.40gb"``) or of any
+         *     profile (``"any"``); both modes then apply within the slice. Without it, only full GPUs are
+         *     candidates unless ``pin_uuids`` names a ``MIG-`` slice. A process can use a single slice, so
+         *     MIG requests have ``count == 1``.
          */
         GpuRequest: {
             /**
@@ -560,7 +691,30 @@ export interface components {
              */
             pin_uuids?: string[] | null;
             /** Vendor */
-            vendor?: ("nvidia" | "amd" | "fake") | null;
+            vendor?: ("nvidia" | "amd" | "apple" | "fake") | null;
+            /**
+             * Mig Profile
+             * @description MIG slice profile such as "3g.40gb", or "any".
+             */
+            mig_profile?: string | null;
+        };
+        /** GpuRescanResult */
+        GpuRescanResult: {
+            /**
+             * Added
+             * @description Devices seen for the first time.
+             */
+            added: string[];
+            /**
+             * Returned
+             * @description Devices known from before that are present again.
+             */
+            returned: string[];
+            /**
+             * Missing
+             * @description Devices no longer reported; marked not present.
+             */
+            missing: string[];
         };
         /** GpuReservationView */
         GpuReservationView: {
@@ -635,11 +789,30 @@ export interface components {
             pci_bus_id: string;
             /** Memory Total Bytes */
             memory_total_bytes: number;
-            /** Mig Enabled */
+            /**
+             * Mig Enabled
+             * @description The GPU is in MIG mode; its slices are listed apart.
+             */
             mig_enabled: boolean;
             /**
+             * Kind
+             * @description `gpu` for a physical GPU, `mig` for a MIG slice.
+             * @enum {string}
+             */
+            kind: "gpu" | "mig";
+            /**
+             * Parent Uuid
+             * @description For a MIG slice, the GPU it belongs to.
+             */
+            parent_uuid: string | null;
+            /**
+             * Mig Profile
+             * @description For a MIG slice, its profile ("3g.40gb").
+             */
+            mig_profile: string | null;
+            /**
              * Present
-             * @description False when the GPU was not detected at the last startup.
+             * @description False when the GPU was not detected at the last inventory sync.
              */
             present: boolean;
             /**
@@ -900,12 +1073,20 @@ export interface components {
              * @description Null for the node the manager runs on.
              */
             agent_url: string | null;
-            /** Gpu Count */
+            /**
+             * Gpu Count
+             * @description Physical GPUs present, including those in MIG mode.
+             */
             gpu_count: number;
+            /**
+             * Mig Slice Count
+             * @description MIG slices present.
+             */
+            mig_slice_count: number;
             /** Instance Count */
             instance_count: number;
             /** Profiles */
-            profiles: components["schemas"]["ProfileView"][];
+            profiles: components["schemas"]["RuntimeSummary"][];
             /**
              * First Seen
              * Format: date-time
@@ -949,22 +1130,6 @@ export interface components {
             exclusive: boolean;
             /** Tensor Parallel Size */
             tensor_parallel_size: number;
-        };
-        /** ProfileView */
-        ProfileView: {
-            /** Name */
-            name: string;
-            /** Vllm Executable */
-            vllm_executable: string;
-            /**
-             * Checked
-             * @description False while `vllm --version` is still running.
-             */
-            checked: boolean;
-            /** Version */
-            version: string | null;
-            /** Error */
-            error: string | null;
         };
         /** ReadinessStatus */
         ReadinessStatus: {
@@ -1034,6 +1199,77 @@ export interface components {
             signal: number | null;
             /** End Reason */
             end_reason: string | null;
+        };
+        /** RuntimeDetail */
+        RuntimeDetail: {
+            /** Name */
+            name: string;
+            /** Vllm Executable */
+            vllm_executable: string;
+            /**
+             * Checked
+             * @description False while `vllm --version` is still running.
+             */
+            checked: boolean;
+            /** Version */
+            version: string | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Hf Cache Dir
+             * @description Hugging Face hub cache vLLM uses with this runtime.
+             */
+            hf_cache_dir: string;
+            /**
+             * Hf Cache Source
+             * @description Variable the cache path comes from, or `default` for `~/.cache`.
+             * @enum {string}
+             */
+            hf_cache_source: "HF_HUB_CACHE" | "HF_HOME" | "XDG_CACHE_HOME" | "default";
+        };
+        /** RuntimeEnv */
+        RuntimeEnv: {
+            /** Runtime */
+            runtime: string;
+            /**
+             * Env
+             * @description Environment variables set by the profile.
+             */
+            env: {
+                [key: string]: string;
+            };
+        };
+        /** RuntimeList */
+        RuntimeList: {
+            /** Items */
+            items: components["schemas"]["RuntimeSummary"][];
+        };
+        /** RuntimeModels */
+        RuntimeModels: {
+            /** Runtime */
+            runtime: string;
+            /** Cache Dir */
+            cache_dir: string;
+            /** Cache Exists */
+            cache_exists: boolean;
+            /** Items */
+            items: components["schemas"]["CachedModel"][];
+        };
+        /** RuntimeSummary */
+        RuntimeSummary: {
+            /** Name */
+            name: string;
+            /** Vllm Executable */
+            vllm_executable: string;
+            /**
+             * Checked
+             * @description False while `vllm --version` is still running.
+             */
+            checked: boolean;
+            /** Version */
+            version: string | null;
+            /** Error */
+            error: string | null;
         };
         /** TargetGroup */
         TargetGroup: {
@@ -1702,6 +1938,10 @@ export interface operations {
             query?: {
                 /** @description Only GPUs of this node. */
                 node_id?: string | null;
+                /** @description Only GPUs or only MIG slices. */
+                kind?: ("gpu" | "mig") | null;
+                /** @description Only slices of this GPU. */
+                parent_uuid?: string | null;
             };
             header?: never;
             path?: never;
@@ -1716,6 +1956,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GpuList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    gpus_rescan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GpuRescanResult"];
+                };
+            };
+            /** @description Enumeration failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Error */
@@ -1819,6 +2097,155 @@ export interface operations {
                 };
             };
             /** @description Unknown node */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    runtimes_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    runtimes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeDetail"];
+                };
+            };
+            /** @description Unknown runtime */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    runtimes_env: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeEnv"];
+                };
+            };
+            /** @description Unknown runtime */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    runtimes_models: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeModels"];
+                };
+            };
+            /** @description Unknown runtime */
             404: {
                 headers: {
                     [name: string]: unknown;

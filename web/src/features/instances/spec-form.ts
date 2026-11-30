@@ -79,7 +79,7 @@ export interface SpecFormValues {
     utilization: string
     pin: boolean
     pin_uuids: string[]
-    vendor: '' | 'nvidia' | 'amd' | 'fake'
+    vendor: '' | 'nvidia' | 'amd' | 'apple' | 'fake'
   }
   extra_args: string[]
   extra_env: { key: string; value: string }[]
@@ -172,7 +172,7 @@ export const specFormSchema = z
       utilization: z.string(),
       pin: z.boolean(),
       pin_uuids: z.array(z.string()),
-      vendor: z.enum(['', 'nvidia', 'amd', 'fake']),
+      vendor: z.enum(['', 'nvidia', 'amd', 'apple', 'fake']),
     }),
     extra_args: z.array(z.string()),
     extra_env: z.array(z.object({ key: z.string(), value: z.string() })),

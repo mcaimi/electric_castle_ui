@@ -11,12 +11,15 @@ export const queryKeys = {
   summary: (b: string) => ['backend', b, 'summary'] as const,
   gpus: (b: string) => ['backend', b, 'gpus'] as const,
   gpu: (b: string, uuid: string) => ['backend', b, 'gpus', uuid] as const,
-  nodes: (b: string) => ['backend', b, 'nodes'] as const,
   instances: (b: string) => ['backend', b, 'instances'] as const,
   instance: (b: string, ref: string) => ['backend', b, 'instances', ref] as const,
   instanceSub: (b: string, ref: string, sub: string, ...rest: unknown[]) =>
     ['backend', b, 'instances', ref, sub, ...rest] as const,
   plan: (b: string, gpu: GpuRequest) => ['backend', b, 'plan', gpu] as const,
+  runtimes: (b: string) => ['backend', b, 'runtimes'] as const,
+  runtime: (b: string, name: string) => ['backend', b, 'runtimes', name] as const,
+  runtimeSub: (b: string, name: string, sub: 'env' | 'models') =>
+    ['backend', b, 'runtimes', name, sub] as const,
 }
 
 export function useMetricsSummary(backend: string, enabled = true) {
@@ -45,11 +48,57 @@ export function useGpu(backend: string, uuid: string) {
   })
 }
 
-export function useNodes(backend: string) {
+// Versions come from the backend's startup probe; poll fast only while a probe is running.
+function runtimesPollMs(items: { checked: boolean }[] | undefined): number {
+  return items?.some((r) => !r.checked) ? 5_000 : 30_000
+}
+
+export function useRuntimes(backend: string) {
   return useQuery({
-    queryKey: queryKeys.nodes(backend),
-    queryFn: () => unwrap(backendClient(backend).GET('/api/v1/nodes')).then((r) => r.items),
-    refetchInterval: 30_000,
+    queryKey: queryKeys.runtimes(backend),
+    queryFn: () => unwrap(backendClient(backend).GET('/api/v1/runtimes')).then((r) => r.items),
+    refetchInterval: (q) => runtimesPollMs(q.state.data),
+  })
+}
+
+export function useRuntime(backend: string, name: string) {
+  return useQuery({
+    queryKey: queryKeys.runtime(backend, name),
+    queryFn: () =>
+      unwrap(
+        backendClient(backend).GET('/api/v1/runtimes/{name}', { params: { path: { name } } }),
+      ),
+    refetchInterval: (q) => runtimesPollMs(q.state.data ? [q.state.data] : undefined),
+  })
+}
+
+/** Unmasked env values (may hold tokens): admin only, never polled, dropped from cache on unmount. */
+export function useRuntimeEnv(backend: string, name: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.runtimeSub(backend, name, 'env'),
+    queryFn: () =>
+      unwrap(
+        backendClient(backend).GET('/api/v1/runtimes/{name}/env', { params: { path: { name } } }),
+      ),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+}
+
+export function useRuntimeModels(backend: string, name: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.runtimeSub(backend, name ?? '', 'models'),
+    queryFn: () =>
+      unwrap(
+        backendClient(backend).GET('/api/v1/runtimes/{name}/models', {
+          params: { path: { name: name! } },
+        }),
+      ),
+    enabled: !!name,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   })
 }
 

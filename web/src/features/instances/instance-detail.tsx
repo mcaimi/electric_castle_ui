@@ -182,7 +182,16 @@ function Overview({ inst, backend }: { inst: InstanceView; backend: string }) {
                 ],
                 ['Port', inst.port],
                 ['Served model', inst.spec.served_model_name ?? inst.spec.model],
-                ['Runtime profile', inst.spec.runtime_profile],
+                [
+                  'Runtime profile',
+                  <Link
+                    to="/b/$backend/runtimes/$name"
+                    params={{ backend, name: inst.spec.runtime_profile }}
+                    className="hover:underline"
+                  >
+                    {inst.spec.runtime_profile}
+                  </Link>,
+                ],
                 ['Max model len', inst.spec.max_model_len?.toLocaleString()],
                 ['Dtype', inst.spec.dtype],
               ]}
