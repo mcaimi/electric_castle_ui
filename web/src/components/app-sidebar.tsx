@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Boxes, ChevronsUpDown, Cpu, KeyRound, LayoutDashboard, ScrollText, Server, Zap } from 'lucide-react'
+import { Boxes, ChevronsUpDown, Cpu, KeyRound, Layers, LayoutDashboard, ScrollText, Server, Zap } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
@@ -28,6 +28,7 @@ const NAV = [
   { to: '/b/$backend', label: 'Dashboard', icon: LayoutDashboard, exact: true },
   { to: '/b/$backend/gpus', label: 'GPUs', icon: Cpu, exact: false },
   { to: '/b/$backend/instances', label: 'Instances', icon: Boxes, exact: false },
+  { to: '/b/$backend/runtimes', label: 'Runtimes', icon: Layers, exact: false },
   { to: '/b/$backend/events', label: 'Events', icon: ScrollText, exact: false },
   { to: '/b/$backend/api-keys', label: 'API keys', icon: KeyRound, exact: false, admin: true },
 ] as const

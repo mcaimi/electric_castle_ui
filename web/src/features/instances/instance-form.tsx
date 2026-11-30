@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
   Controller,
@@ -27,7 +27,15 @@ import {
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { useCreateInstance, useGpus, useNodes, usePlan, useUpdateInstance } from '@/api/queries'
+import {
+  useCreateInstance,
+  useGpus,
+  usePlan,
+  useRuntimeModels,
+  useRuntimes,
+  useUpdateInstance,
+} from '@/api/queries'
+import { isSelectable, runtimeState } from '@/features/runtimes/runtime-utils'
 import type { GpuView, InstanceView } from '@/api/types'
 import { formatBytes, formatRatio } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -55,8 +63,8 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
   const create = useCreateInstance(backend)
   const update = useUpdateInstance(backend)
   const { data: gpus } = useGpus(backend)
-  const { data: nodes } = useNodes(backend)
-  const profiles = nodes?.flatMap((n) => n.profiles) ?? []
+  const { data: runtimes } = useRuntimes(backend)
+  const profiles = runtimes ?? []
   const [generalError, setGeneralError] = useState<string | null>(null)
 
   const initial = useMemo(
@@ -72,6 +80,23 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
     mode: 'onTouched',
   })
   const { register, control, handleSubmit, setError, formState } = form
+  const selectedRuntime = useWatch({ control, name: 'runtime_profile' })
+  const { data: runtimeModels } = useRuntimeModels(
+    backend,
+    profiles.some((p) => p.name === selectedRuntime) ? selectedRuntime : undefined,
+  )
+  // New instances start on the first working runtime when the default one is broken or missing.
+  useEffect(() => {
+    if (editing || !runtimes || formState.dirtyFields.runtime_profile) return
+    const current = runtimes.find((r) => r.name === form.getValues('runtime_profile'))
+    if (current && isSelectable(current)) return
+    const first = runtimes.find(isSelectable)
+    if (first) form.setValue('runtime_profile', first.name)
+  }, [editing, runtimes, form, formState.dirtyFields.runtime_profile])
+  const cachedModels = useMemo(
+    () => (runtimeModels?.items ?? []).map((m) => m.repo_id).sort((a, b) => a.localeCompare(b)),
+    [runtimeModels],
+  )
   const errors = formState.errors
   const gpuValues = useWatch({ control, name: 'gpu' })
   const mode = gpuValues.mode
@@ -122,8 +147,18 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
             <Field label="Name" error={errors.name?.message} hint="Lowercase, digits and dashes. Unique.">
               <Input {...register('name')} autoComplete="off" spellCheck={false} />
             </Field>
-            <Field label="Model" error={errors.model?.message} hint="Hugging Face id or local path.">
-              <Input {...register('model')} placeholder="Qwen/Qwen2.5-0.5B-Instruct" spellCheck={false} />
+            <Field label="Model" error={errors.model?.message} hint="Hugging Face id or local path. Suggestions come from the runtime's cache.">
+              <Input
+                {...register('model')}
+                list="cached-models"
+                placeholder="Qwen/Qwen2.5-0.5B-Instruct"
+                spellCheck={false}
+              />
+              <datalist id="cached-models">
+                {cachedModels.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
             </Field>
             <Field label="Served model name" error={errors.served_model_name?.message} hint="Optional. Defaults to the model.">
               <Input {...register('served_model_name')} spellCheck={false} />
@@ -141,14 +176,22 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
                       {!profiles.some((p) => p.name === field.value) && (
                         <SelectItem value={field.value}>{field.value}</SelectItem>
                       )}
-                      {profiles.map((p) => (
-                        <SelectItem key={p.name} value={p.name}>
-                          {p.name}
-                          <span className="text-muted-foreground ml-2 text-xs">
-                            {p.error ? 'error' : p.version ?? (p.checked ? '' : 'checking…')}
-                          </span>
-                        </SelectItem>
-                      ))}
+                      {profiles.map((p) => {
+                        const state = runtimeState(p)
+                        return (
+                          <SelectItem
+                            key={p.name}
+                            value={p.name}
+                            // The current value of an edited instance stays selectable.
+                            disabled={!isSelectable(p) && !(editing && p.name === initial.runtime_profile)}
+                          >
+                            {p.name}
+                            <span className="text-muted-foreground ml-2 text-xs">
+                              {state === 'broken' ? 'broken' : state === 'probing' ? 'probing…' : p.version}
+                            </span>
+                          </SelectItem>
+                        )
+                      })}
                     </SelectContent>
                   </Select>
                 )}
@@ -228,6 +271,7 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
                         <SelectItem value="any">Any</SelectItem>
                         <SelectItem value="nvidia">NVIDIA</SelectItem>
                         <SelectItem value="amd">AMD</SelectItem>
+                        <SelectItem value="apple">Apple</SelectItem>
                         <SelectItem value="fake">Fake</SelectItem>
                       </SelectContent>
                     </Select>

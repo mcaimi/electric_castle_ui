@@ -15,6 +15,7 @@ const gpus = () => import('@/features/gpus/gpus-page')
 const instances = () => import('@/features/instances/instances-page')
 const instanceDetail = () => import('@/features/instances/instance-detail')
 const instanceForms = () => import('@/features/instances/instance-form-pages')
+const runtimes = () => import('@/features/runtimes/runtimes-page')
 const events = () => import('@/features/events/events-page')
 const apiKeys = () => import('@/features/api-keys/api-keys-page')
 
@@ -77,6 +78,18 @@ const instanceEditRoute = createRoute({
   component: lazyRouteComponent(instanceForms, 'InstanceEditPage'),
 })
 
+const runtimesRoute = createRoute({
+  getParentRoute: () => backendRoute,
+  path: '/runtimes',
+  component: lazyRouteComponent(runtimes, 'RuntimesPage'),
+})
+
+const runtimeDetailRoute = createRoute({
+  getParentRoute: () => backendRoute,
+  path: '/runtimes/$name',
+  component: lazyRouteComponent(runtimes, 'RuntimeDetailPage'),
+})
+
 const eventsRoute = createRoute({
   getParentRoute: () => backendRoute,
   path: '/events',
@@ -99,6 +112,8 @@ const routeTree = rootRoute.addChildren([
     instanceCreateRoute,
     instanceDetailRoute,
     instanceEditRoute,
+    runtimesRoute,
+    runtimeDetailRoute,
     eventsRoute,
     apiKeysRoute,
   ]),
