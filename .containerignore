@@ -1,0 +1,5 @@
+.git
+docs
+CLAUDE.md
+web/node_modules
+web/dist

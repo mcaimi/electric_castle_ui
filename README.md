@@ -15,6 +15,17 @@ cd web && npm ci && npm run build          # writes web/dist
 Point the control plane at the build with `server.ui_dir` in its `config.toml`
 (for example `ui_dir = "../electric_castle_ui/web/dist"`), then run `ec-ctrlplane serve` there.
 
+## Container
+
+```bash
+podman build -t ec-ui -f Containerfile .
+podman run -p 8080:8080 -e EC_CTRLPLANE_URL=http://ctrlplane:8900 ec-ui
+```
+
+Two stages: Node builds `web/dist`, then a Debian image serves it with nginx on :8080 as an
+unprivileged user. nginx proxies `/ui-api/` to `$EC_CTRLPLANE_URL` (scheme, host and port, no
+path), which must be resolvable when the container starts. `/healthz` answers locally.
+
 ## Develop
 
 ```bash
