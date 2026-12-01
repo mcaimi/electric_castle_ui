@@ -37,7 +37,7 @@ import { statusStyle, TONE_CLASSES } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { InstanceActions } from './instance-actions'
 import { InstanceLogs } from './instance-logs'
-import { placementSummary } from './instances-page'
+import { placementSummary } from '@/lib/placement'
 
 const TABS = ['overview', 'metrics', 'logs', 'runs', 'events', 'spec'] as const
 export type InstanceTab = (typeof TABS)[number]

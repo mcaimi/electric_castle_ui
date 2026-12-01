@@ -1,11 +1,15 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useDefaultLayout } from 'react-resizable-panels'
 import { useQueries } from '@tanstack/react-query'
-import { ChevronRight, Zap } from 'lucide-react'
+import { ChevronRight, Server, Zap } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BackendBadges } from '@/components/backend-badges'
+import { CopyButton, Mono } from '@/components/common'
+import { StatusBadge } from '@/components/status-badge'
+import { StatusPie } from './status-pie'
+import { InstanceDrawer } from './instance-drawer'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Meter } from '@/components/viz/meter'
 import { useBackends } from '@/api/backends'
@@ -14,7 +18,7 @@ import { backendClient, unwrap } from '@/api/client'
 import { formatBytes, formatNumber, formatRatio } from '@/lib/format'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { aggregateSummaries, type FleetTotals } from '@/lib/fleet-totals'
-import type { BackendStatus, MetricsSummary } from '@/api/types'
+import type { BackendStatus, InstanceView, MetricsSummary } from '@/api/types'
 
 function canRead(b: BackendStatus) {
   return b.reachable && b.scopes.includes('read')
@@ -30,8 +34,8 @@ export function FleetPage() {
           <Zap className="size-5" />
         </div>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">electric_castle</h1>
-          <p className="text-muted-foreground text-sm">vLLM managers configured in this console</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Electric Castle</h1>
+          <p className="text-muted-foreground text-sm">vLLM Control Plane for registered EC Nodes</p>
         </div>
       </div>
       {error && <p className="text-destructive">Cannot reach the control plane: {error.message}</p>}
@@ -39,6 +43,14 @@ export function FleetPage() {
         <p className="text-muted-foreground">
           No backends configured. Add <code>[[backends]]</code> entries to <code>config.toml</code>.
         </p>
+      )}
+      {backends && backends.length > 0 && <FleetInstances backends={backends} />}
+      {isPending && (
+        <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-3">
+          {Array.from({ length: 3 }, (_, i) => (
+            <Skeleton key={i} className="h-28 rounded-xl" />
+          ))}
+        </div>
       )}
       <FleetSplit
         nodes={
@@ -59,6 +71,126 @@ export function FleetPage() {
         }
       />
     </div>
+  )
+}
+
+type FleetInstance = { backend: BackendStatus; instance: InstanceView }
+
+/** Every instance on every readable node, one card each. */
+function FleetInstances({ backends }: { backends: BackendStatus[] }) {
+  const readable = backends.filter(canRead)
+  // Same query keys as useInstances, so these share the cache with the per-node pages.
+  const results = useQueries({
+    queries: readable.map((b) => ({
+      queryKey: queryKeys.instances(b.id),
+      queryFn: () =>
+        unwrap(backendClient(b.id).GET('/api/v1/instances')).then((r) => r.items),
+      refetchInterval: 3_000,
+    })),
+  })
+  const items: FleetInstance[] = results
+    .flatMap((r, i) => (r.data ?? []).map((instance) => ({ backend: readable[i], instance })))
+    .sort(
+      (a, b) =>
+        a.instance.name.localeCompare(b.instance.name) ||
+        a.backend.name.localeCompare(b.backend.name),
+    )
+  const loading = readable.length > 0 && results.every((r) => r.isPending)
+  // Track the selection by id and resolve it against live data, so the drawer stays current.
+  const [selected, setSelected] = useState<{ backendId: string; instanceId: string } | null>(null)
+  const target =
+    (selected &&
+      items.find(
+        (i) => i.backend.id === selected.backendId && i.instance.id === selected.instanceId,
+      )) ||
+    null
+
+  return (
+    <section aria-label="Instances" className="mb-8 space-y-3">
+      <h2 className="text-muted-foreground text-sm font-medium">
+        Instances{loading ? '' : ` · ${items.length}`}
+      </h2>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[7fr_3fr]">
+        <div className="min-w-0">
+          {loading ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              {Array.from({ length: 3 }, (_, i) => (
+                <Skeleton key={i} className="h-28 rounded-xl" />
+              ))}
+            </div>
+          ) : items.length === 0 ? (
+            <p className="text-muted-foreground text-sm">No instances on any reachable node.</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              {items.map(({ backend, instance }) => (
+                <InstanceCard
+                  key={`${backend.id}/${instance.id}`}
+                  backend={backend}
+                  instance={instance}
+                  onOpen={() => setSelected({ backendId: backend.id, instanceId: instance.id })}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+        <aside className="min-w-0">
+          {loading ? (
+            <Skeleton className="h-96 rounded-xl" />
+          ) : (
+            <StatusPie statuses={items.map((i) => i.instance.status)} />
+          )}
+        </aside>
+      </div>
+      <InstanceDrawer target={target} onClose={() => setSelected(null)} />
+    </section>
+  )
+}
+
+function InstanceCard({
+  backend,
+  instance,
+  onOpen,
+}: {
+  backend: BackendStatus
+  instance: InstanceView
+  onOpen: () => void
+}) {
+  return (
+    <Card className="gap-3 py-4">
+      <CardHeader className="flex flex-row items-start justify-between gap-2 px-4">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="min-w-0 truncate text-left font-bold hover:underline"
+          title={instance.name}
+        >
+          {instance.name}
+        </button>
+        <span title={instance.status_reason ?? undefined} className="shrink-0">
+          <StatusBadge status={instance.status} />
+        </span>
+      </CardHeader>
+      <CardContent className="space-y-1.5 px-4 text-sm">
+        <div className="flex min-h-7 items-center gap-1">
+          {instance.endpoint ? (
+            <>
+              <Mono className="truncate">{instance.endpoint}</Mono>
+              <CopyButton value={instance.endpoint} label="Copy endpoint" />
+            </>
+          ) : (
+            <span className="text-muted-foreground text-xs">No endpoint</span>
+          )}
+        </div>
+        <Link
+          to="/b/$backend"
+          params={{ backend: backend.id }}
+          className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 text-xs"
+        >
+          <Server className="size-3.5" />
+          <span className="truncate">{backend.name}</span>
+        </Link>
+      </CardContent>
+    </Card>
   )
 }
 
