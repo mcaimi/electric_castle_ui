@@ -41,3 +41,9 @@ export function formatNumber(value: number | null | undefined, digits = 1): stri
   if (value == null || !Number.isFinite(value)) return '—'
   return value.toLocaleString(undefined, { maximumFractionDigits: digits })
 }
+
+/** Short count for tiles and axes: 950, 12.3k, 4.1M. */
+export function formatCompact(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+}

@@ -2,7 +2,31 @@ import createClient, { type Client } from 'openapi-fetch'
 import type { paths } from './schema'
 import type { BackendStatus, ErrorBody } from './types'
 
-/** Error carrying the electric_castle envelope (also used by the control plane). */
+/**
+ * Normalize an error envelope. electric_castle and the control plane send
+ * `{error: {code, message, details}}`; gateways send the OpenAI shape
+ * `{error: {message, type, code, param}}`, where `code` may be null.
+ */
+export function parseErrorBody(payload: unknown): Partial<ErrorBody> | undefined {
+  if (!payload || typeof payload !== 'object') return undefined
+  const err = (payload as { error?: unknown }).error
+  if (!err || typeof err !== 'object') return undefined
+  const e = err as Record<string, unknown>
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+  const details =
+    e.details && typeof e.details === 'object'
+      ? (e.details as Record<string, unknown>)
+      : str(e.param)
+        ? { param: e.param }
+        : undefined
+  return {
+    message: str(e.message),
+    code: str(e.code) ?? str(e.type),
+    details,
+  } as Partial<ErrorBody>
+}
+
+/** Error carrying a normalized error envelope (see `parseErrorBody`). */
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -36,10 +60,7 @@ export async function unwrap<T>(
   promise: Promise<{ data?: T; error?: unknown; response: Response }>,
 ): Promise<T> {
   const { data, error, response } = await promise
-  if (!response.ok) {
-    const body = (error as { error?: ErrorBody } | undefined)?.error
-    throw new ApiError(response.status, body)
-  }
+  if (!response.ok) throw new ApiError(response.status, parseErrorBody(error))
   return data as T
 }
 

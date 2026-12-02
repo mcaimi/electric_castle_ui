@@ -28,13 +28,13 @@ export function FleetPage() {
   const { data: backends, isPending, error } = useBackends()
 
   return (
-    <div className="mx-auto max-w-7xl p-6">
+    <div className="mx-auto w-[95%] py-6">
       <div className="mb-8 flex items-center gap-3">
         <div className="bg-primary text-primary-foreground flex size-10 items-center justify-center rounded-lg">
           <Zap className="size-5" />
         </div>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Electric Castle</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Inference</h1>
           <p className="text-muted-foreground text-sm">vLLM Control Plane for registered EC Nodes</p>
         </div>
       </div>

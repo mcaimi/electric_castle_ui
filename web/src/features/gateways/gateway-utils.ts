@@ -1,0 +1,332 @@
+import type { BackendStatus, InstanceView } from '@/api/types'
+import type { GatewayStatus, GwEndpoint, GwKey, GwUsageRow } from '@/api/gateway-types'
+
+// --- gateway state -------------------------------------------------------------
+
+export type GatewayState = 'ready' | 'unauthorized' | 'down' | 'unknown'
+
+export function gatewayState(g: GatewayStatus | undefined): GatewayState {
+  if (!g) return 'unknown'
+  if (!g.reachable) return 'down'
+  if (!g.authorized) return 'unauthorized'
+  return 'ready'
+}
+
+/** OpenAI-compatible base URL for clients (`<public_url>/v1`), or null when not configured. */
+export function inferenceUrl(g: Pick<GatewayStatus, 'public_url'> | undefined): string | null {
+  const root = g?.public_url?.trim()
+  if (!root) return null
+  return `${root.replace(/\/+$/, '').replace(/\/v1$/, '')}/v1`
+}
+
+export const GATEWAY_STATE_LABEL: Record<GatewayState, string> = {
+  ready: 'Ready',
+  unauthorized: 'Admin key rejected',
+  down: 'Unreachable',
+  unknown: 'Checking…',
+}
+
+/** Stable categorical color per gateway: config order, never rank in a filtered view. */
+export function gatewayColor(gateways: readonly GatewayStatus[], id: string): string {
+  const i = gateways.findIndex((g) => g.id === id)
+  return i >= 0 && i < 8 ? `var(--series-${i + 1})` : 'var(--series-other)'
+}
+
+// --- endpoints and instances ------------------------------------------------------
+
+/**
+ * Canonical form of an OpenAI-compatible base URL, for matching a gateway endpoint against
+ * an instance's `endpoint`: lowercase scheme and host, default ports dropped, trailing
+ * slashes and a trailing `/v1` removed.
+ */
+export function normalizeEndpoint(url: string): string {
+  try {
+    const u = new URL(url.trim())
+    let path = u.pathname.replace(/\/+$/, '')
+    if (path.endsWith('/v1')) path = path.slice(0, -3)
+    return `${u.protocol}//${u.host}${path}`.toLowerCase()
+  } catch {
+    return url.trim().replace(/\/+$/, '').replace(/\/v1$/, '').toLowerCase()
+  }
+}
+
+/** The host only resolves on the machine running the instance. */
+export function isLoopback(url: string): boolean {
+  let host: string
+  try {
+    host = new URL(url).hostname.toLowerCase()
+  } catch {
+    return false
+  }
+  host = host.replace(/^\[|\]$/g, '')
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '::1' ||
+    host === '0.0.0.0' ||
+    host === '::' ||
+    /^127\.\d+\.\d+\.\d+$/.test(host)
+  )
+}
+
+export interface ExposableInstance {
+  backend: BackendStatus
+  instance: InstanceView
+  /** Non-null for every entry: instances without an endpoint are not exposable. */
+  endpoint: string
+}
+
+/** Instances with an endpoint (running ones only by default), in backend then name order. */
+export function exposableInstances(
+  entries: { backend: BackendStatus; instances: InstanceView[] | undefined }[],
+  { runningOnly = true } = {},
+): ExposableInstance[] {
+  const out: ExposableInstance[] = []
+  for (const { backend, instances } of entries) {
+    for (const instance of instances ?? []) {
+      if ((!runningOnly || instance.status === 'running') && instance.endpoint) {
+        out.push({ backend, instance, endpoint: instance.endpoint })
+      }
+    }
+  }
+  return out.sort(
+    (a, b) =>
+      a.backend.name.localeCompare(b.backend.name) || a.instance.name.localeCompare(b.instance.name),
+  )
+}
+
+/** Gateway endpoint id → the instance serving it (matched on the normalized URL). */
+export function linkEndpoints<T extends { endpoint: string }>(
+  endpoints: GwEndpoint[],
+  instances: T[],
+): Map<number, T> {
+  const byUrl = new Map<string, T>()
+  for (const i of instances) byUrl.set(normalizeEndpoint(i.endpoint), i)
+  const out = new Map<number, T>()
+  for (const e of endpoints) {
+    const hit = byUrl.get(normalizeEndpoint(e.base_url))
+    if (hit) out.set(e.id, hit)
+  }
+  return out
+}
+
+/** Normalized base URLs already registered on a gateway. */
+export function exposedUrls(endpoints: GwEndpoint[] | undefined): Set<string> {
+  return new Set((endpoints ?? []).map((e) => normalizeEndpoint(e.base_url)))
+}
+
+/** Gateway endpoint names must be unique; a readable default for an instance. */
+export function defaultEndpointName(backendId: string, instanceName: string): string {
+  return `${backendId}-${instanceName}`.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')
+}
+
+// --- API keys ----------------------------------------------------------------------
+
+export type KeyState = 'active' | 'disabled' | 'expired' | 'exhausted'
+
+export function keyState(k: GwKey, now = Date.now()): KeyState {
+  if (!k.enabled) return 'disabled'
+  if (k.expires_at && Date.parse(k.expires_at) <= now) return 'expired'
+  if (k.token_quota != null && k.tokens_used >= k.token_quota) return 'exhausted'
+  return 'active'
+}
+
+export function quotaRatio(k: GwKey): number | null {
+  if (k.token_quota == null || k.token_quota <= 0) return null
+  return k.tokens_used / k.token_quota
+}
+
+const WEEK_MS = 7 * 24 * 3600 * 1000
+
+/** Active keys that are about to stop working: quota ≥ 80% or expiring within a week. */
+export function keysNeedingAttention(keys: GwKey[], now = Date.now()) {
+  return keys
+    .filter((k) => keyState(k, now) === 'active')
+    .flatMap((k) => {
+      const reasons: string[] = []
+      const q = quotaRatio(k)
+      if (q != null && q >= 0.8) reasons.push(`${Math.round(q * 100)}% of token quota used`)
+      if (k.expires_at && Date.parse(k.expires_at) - now < WEEK_MS) reasons.push('expires soon')
+      return reasons.length ? [{ key: k, reasons }] : []
+    })
+}
+
+// --- usage ---------------------------------------------------------------------------
+
+export interface UsageTotals {
+  requests: number
+  input: number
+  output: number
+  cached: number
+  total: number
+  toolCalls: number
+  /** Request-weighted mean across rows; null without requests. */
+  avgLatencyMs: number | null
+}
+
+export function sumUsage(rows: readonly GwUsageRow[]): UsageTotals {
+  let requests = 0
+  let input = 0
+  let output = 0
+  let cached = 0
+  let total = 0
+  let toolCalls = 0
+  let latencyWeight = 0
+  for (const r of rows) {
+    requests += r.requests
+    input += r.input_tokens ?? 0
+    output += r.output_tokens ?? 0
+    cached += r.cached_tokens ?? 0
+    total += r.total_tokens
+    toolCalls += r.tool_calls ?? 0
+    latencyWeight += r.avg_latency_ms * r.requests
+  }
+  return {
+    requests,
+    input,
+    output,
+    cached,
+    total,
+    toolCalls,
+    avgLatencyMs: requests > 0 ? latencyWeight / requests : null,
+  }
+}
+
+export type UsageRange = '24h' | '7d' | '30d' | '90d'
+
+export const USAGE_RANGES: { value: UsageRange; label: string; days: number }[] = [
+  { value: '24h', label: 'Last 24 hours', days: 1 },
+  { value: '7d', label: 'Last 7 days', days: 7 },
+  { value: '30d', label: 'Last 30 days', days: 30 },
+  { value: '90d', label: 'Last 90 days', days: 90 },
+]
+
+/**
+ * Lower bound for a range, floored to the hour so the query key (and the cache) stays stable
+ * between polls instead of changing every render.
+ */
+export function rangeSince(range: UsageRange, now = Date.now()): string {
+  const days = USAGE_RANGES.find((r) => r.value === range)?.days ?? 7
+  const hour = 3600 * 1000
+  return new Date(Math.floor((now - days * 24 * hour) / hour) * hour).toISOString()
+}
+
+/** UTC calendar days from `since` to `now`, inclusive, as `YYYY-MM-DD`. */
+export function daysBetween(since: string, now = Date.now()): string[] {
+  const start = new Date(since)
+  const d = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate())
+  const out: string[] = []
+  for (let t = d; t <= now; t += 24 * 3600 * 1000) out.push(new Date(t).toISOString().slice(0, 10))
+  return out
+}
+
+/** The `day` column may be a date or a timestamp; keep the calendar day. */
+export function dayOf(row: GwUsageRow): string | null {
+  return row.day ? row.day.slice(0, 10) : null
+}
+
+/**
+ * One row per day with a value per series (`seriesOf` picks the series name, `valueOf` the
+ * number), zero-filled so gaps read as zero instead of being interpolated across.
+ */
+export function dailySeries<R extends GwUsageRow>(
+  rows: readonly R[],
+  days: string[],
+  seriesOf: (r: R) => string,
+  valueOf: (r: R) => number,
+): { day: string; [series: string]: number | string }[] {
+  const byDay = new Map<string, Record<string, number>>()
+  for (const day of days) byDay.set(day, {})
+  for (const r of rows) {
+    const day = dayOf(r)
+    if (!day) continue
+    const slot = byDay.get(day) ?? {}
+    const s = seriesOf(r)
+    slot[s] = (slot[s] ?? 0) + valueOf(r)
+    byDay.set(day, slot)
+  }
+  const series = new Set(rows.map(seriesOf))
+  return [...byDay.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, values]) => {
+      const row: { day: string; [series: string]: number | string } = { day }
+      for (const s of series) row[s] = values[s] ?? 0
+      return row
+    })
+}
+
+/** Rows sorted by total tokens, largest first, with each row's share of the total. */
+export function rankUsage<R extends GwUsageRow>(rows: readonly R[]): (R & { share: number })[] {
+  const total = rows.reduce((n, r) => n + r.total_tokens, 0)
+  return [...rows]
+    .sort((a, b) => b.total_tokens - a.total_tokens || b.requests - a.requests)
+    .map((r) => ({ ...r, share: total > 0 ? r.total_tokens / total : 0 }))
+}
+
+/** CSV with a header row; values containing separators or quotes are quoted. */
+export function toCsv(header: string[], rows: (string | number | null | undefined)[][]): string {
+  const cell = (v: string | number | null | undefined) => {
+    const s = v == null ? '' : String(v)
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  }
+  return [header, ...rows].map((r) => r.map(cell).join(',')).join('\n') + '\n'
+}
+
+// --- forms ------------------------------------------------------------------------------
+
+/** Changed fields only, compared by JSON value; `undefined` in `after` means "leave as is". */
+export function diffFields<T extends object>(before: T, after: Partial<T>): Partial<T> {
+  const patch: Partial<T> = {}
+  for (const key of Object.keys(after) as (keyof T)[]) {
+    const b = after[key]
+    if (b === undefined) continue
+    if (JSON.stringify(before[key] ?? null) !== JSON.stringify(b ?? null)) patch[key] = b
+  }
+  return patch
+}
+
+/** `KEY: value` lines → header map. Blank lines are skipped; returns null when empty. */
+export function parseHeaders(text: string): Record<string, string> | null {
+  const out: Record<string, string> = {}
+  for (const line of text.split('\n')) {
+    const i = line.indexOf(':')
+    if (i <= 0) continue
+    const k = line.slice(0, i).trim()
+    const v = line.slice(i + 1).trim()
+    if (k) out[k] = v
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/** Blank → null, otherwise a finite number (or undefined when invalid). */
+export function parseOptionalNumber(text: string, integer = false): number | null | undefined {
+  const t = text.trim()
+  if (!t) return null
+  const n = Number(t)
+  if (!Number.isFinite(n) || n < 0) return undefined
+  return integer ? Math.trunc(n) : n
+}
+
+// --- client quick start ---------------------------------------------------------------
+
+export type SnippetLang = 'curl' | 'python' | 'javascript'
+
+/** Minimal Responses API calls against a gateway; the key stays a placeholder. */
+export function quickStartSnippets(baseUrl: string, model: string): Record<SnippetLang, string> {
+  return {
+    curl: `curl ${baseUrl}/responses \\
+  -H "Authorization: Bearer $ECG_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "${model}", "input": "Hello!"}'`,
+    python: `from openai import OpenAI
+
+client = OpenAI(base_url="${baseUrl}", api_key="ecg_...")
+response = client.responses.create(model="${model}", input="Hello!")
+print(response.output_text)`,
+    javascript: `import OpenAI from "openai";
+
+const client = new OpenAI({ baseURL: "${baseUrl}", apiKey: "ecg_..." });
+const response = await client.responses.create({ model: "${model}", input: "Hello!" });
+console.log(response.output_text);`,
+  }
+}
