@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "gen:api": "npx -y -p openapi-typescript@7.13.0 -p typescript@5.9 openapi-typescript ${EC_OPENAPI_URL:-http://localhost:8800/api/v1/openapi.json} -o src/api/schema.d.ts"
+    "gen:api": "npx -y -p openapi-typescript@7.13.0 -p typescript@5.9 openapi-typescript ${EC_OPENAPI_URL:-http://localhost:8800/api/v1/openapi.json} -o src/api/schema.d.ts",
+    "gen:gw-api": "npx -y -p openapi-typescript@7.13.0 -p typescript@5.9 openapi-typescript ${EC_GW_OPENAPI_URL:-http://localhost:8900/ui-api/gateways/${EC_GATEWAY_ID:-ec-openai}/openapi.json} -o src/api/gateway-schema.d.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

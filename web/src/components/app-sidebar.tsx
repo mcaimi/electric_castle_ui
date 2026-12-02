@@ -3,7 +3,6 @@ import { Boxes, ChevronsUpDown, Cpu, KeyRound, Layers, LayoutDashboard, ScrollTe
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarHeader,
@@ -22,7 +21,9 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useBackends } from '@/api/backends'
 import { ReachabilityDot } from '@/components/backend-badges'
-import { ThemeToggle } from '@/components/theme-toggle'
+
+/** Places a sidebar under the global top bar instead of over it. */
+export const SIDEBAR_BELOW_HEADER = 'top-(--header-height) h-[calc(100svh-var(--header-height))]!'
 
 const NAV = [
   { to: '/b/$backend', label: 'Dashboard', icon: LayoutDashboard, exact: true },
@@ -39,7 +40,7 @@ export function AppSidebar({ backendId }: { backendId: string }) {
   const current = backends?.find((b) => b.id === backendId)
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar collapsible="icon" className={SIDEBAR_BELOW_HEADER}>
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
@@ -103,9 +104,6 @@ export function AppSidebar({ backendId }: { backendId: string }) {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter>
-        <ThemeToggle />
-      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   )

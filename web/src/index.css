@@ -136,6 +136,8 @@
 /* Data-viz roles. Categorical slots follow a fixed, CVD-validated order (light and dark
    stepped separately); status colors are reserved for state and never used as a series. */
 :root {
+  /* Height of the global top bar; sidebars sit below it. */
+  --header-height: 3rem;
   --series-1: #2a78d6;
   --series-2: #eb6834;
   --series-3: #1baf7a;

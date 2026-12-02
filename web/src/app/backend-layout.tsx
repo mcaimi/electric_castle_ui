@@ -16,7 +16,7 @@ export function BackendLayout() {
   }
 
   return (
-    <SidebarProvider>
+    <SidebarProvider className="min-h-[calc(100svh-var(--header-height))]">
       <AppSidebar backendId={backendId} />
       <SidebarInset>
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">

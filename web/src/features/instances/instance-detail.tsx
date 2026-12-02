@@ -36,6 +36,7 @@ import { formatBytes, formatDuration, formatNumber, formatRatio } from '@/lib/fo
 import { statusStyle, TONE_CLASSES } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { InstanceActions } from './instance-actions'
+import { ExposedVia } from '@/features/gateways/exposed-via'
 import { InstanceLogs } from './instance-logs'
 import { placementSummary } from '@/lib/placement'
 
@@ -181,6 +182,7 @@ function Overview({ inst, backend }: { inst: InstanceView; backend: string }) {
                   ) : null,
                 ],
                 ['Port', inst.port],
+                ['Exposed via', <ExposedVia backend={backend} instance={inst} />],
                 ['Served model', inst.spec.served_model_name ?? inst.spec.model],
                 [
                   'Runtime profile',

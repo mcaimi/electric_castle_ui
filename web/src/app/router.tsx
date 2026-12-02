@@ -3,9 +3,10 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
-  Outlet,
 } from '@tanstack/react-router'
+import { AppShell } from '@/app/app-shell'
 import { BackendLayout } from '@/app/backend-layout'
+import { GatewayLayout } from '@/app/gateway-layout'
 import { NotFound } from '@/components/not-found'
 import { FleetPage } from '@/features/fleet/fleet-page'
 
@@ -18,9 +19,16 @@ const instanceForms = () => import('@/features/instances/instance-form-pages')
 const runtimes = () => import('@/features/runtimes/runtimes-page')
 const events = () => import('@/features/events/events-page')
 const apiKeys = () => import('@/features/api-keys/api-keys-page')
+const gwDashboard = () => import('@/features/gateways/gateway-dashboard')
+const gwOverview = () => import('@/features/gateways/gateway-overview')
+const gwEndpoints = () => import('@/features/gateways/gateway-endpoints')
+const gwModels = () => import('@/features/gateways/gateway-models')
+const gwKeys = () => import('@/features/gateways/gateway-keys')
+const gwUsage = () => import('@/features/gateways/gateway-usage')
+const gwMcp = () => import('@/features/gateways/gateway-mcp')
 
 const rootRoute = createRootRoute({
-  component: Outlet,
+  component: AppShell,
   notFoundComponent: () => <NotFound />,
 })
 
@@ -102,6 +110,58 @@ const apiKeysRoute = createRoute({
   component: lazyRouteComponent(apiKeys, 'ApiKeysPage'),
 })
 
+const gatewaysRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/g',
+  component: lazyRouteComponent(gwDashboard, 'GatewayDashboardPage'),
+})
+
+export const gatewayRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/g/$gateway',
+  component: GatewayLayout,
+})
+
+const gwOverviewRoute = createRoute({
+  getParentRoute: () => gatewayRoute,
+  path: '/',
+  component: lazyRouteComponent(gwOverview, 'GatewayOverviewPage'),
+})
+
+const gwEndpointsRoute = createRoute({
+  getParentRoute: () => gatewayRoute,
+  path: '/endpoints',
+  component: lazyRouteComponent(gwEndpoints, 'GatewayEndpointsPage'),
+})
+
+const gwModelsRoute = createRoute({
+  getParentRoute: () => gatewayRoute,
+  path: '/models',
+  component: lazyRouteComponent(gwModels, 'GatewayModelsPage'),
+})
+
+const gwKeysRoute = createRoute({
+  getParentRoute: () => gatewayRoute,
+  path: '/keys',
+  component: lazyRouteComponent(gwKeys, 'GatewayKeysPage'),
+})
+
+const gwUsageRoute = createRoute({
+  getParentRoute: () => gatewayRoute,
+  path: '/usage',
+  component: lazyRouteComponent(gwUsage, 'GatewayUsagePage'),
+  validateSearch: (search: Record<string, unknown>): { key?: number; model?: string } => ({
+    key: typeof search.key === 'number' ? search.key : undefined,
+    model: typeof search.model === 'string' ? search.model : undefined,
+  }),
+})
+
+const gwMcpRoute = createRoute({
+  getParentRoute: () => gatewayRoute,
+  path: '/mcp',
+  component: lazyRouteComponent(gwMcp, 'GatewayMcpPage'),
+})
+
 const routeTree = rootRoute.addChildren([
   fleetRoute,
   backendRoute.addChildren([
@@ -116,6 +176,15 @@ const routeTree = rootRoute.addChildren([
     runtimeDetailRoute,
     eventsRoute,
     apiKeysRoute,
+  ]),
+  gatewaysRoute,
+  gatewayRoute.addChildren([
+    gwOverviewRoute,
+    gwEndpointsRoute,
+    gwModelsRoute,
+    gwKeysRoute,
+    gwUsageRoute,
+    gwMcpRoute,
   ]),
 ])
 
