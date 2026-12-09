@@ -170,7 +170,13 @@ export function GatewayEndpointsPage() {
                         checked={e.enabled}
                         aria-label={e.enabled ? `Disable ${e.name}` : `Enable ${e.name}`}
                         disabled={update.isPending}
-                        onCheckedChange={(enabled) => update.mutate({ id: e.id, name: e.name, patch: { enabled } })}
+                        onCheckedChange={(enabled) =>
+                          update.mutate(
+                            { id: e.id, name: e.name, patch: { enabled } },
+                            // Row toggle: report failure by toast (no inline surface).
+                            { onError: (err) => toast.error(`Failed to update ${e.name}`, { description: err.message }) },
+                          )
+                        }
                       />
                     </TableCell>
                     <TableCell>

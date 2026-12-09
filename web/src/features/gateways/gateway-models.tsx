@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { MoreHorizontal, Plus } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -128,7 +129,13 @@ export function GatewayModelsPage() {
                       checked={m.enabled}
                       aria-label={m.enabled ? `Disable ${m.public_name}` : `Enable ${m.public_name}`}
                       disabled={update.isPending}
-                      onCheckedChange={(enabled) => update.mutate({ id: m.id, name: m.public_name, patch: { enabled } })}
+                      onCheckedChange={(enabled) =>
+                        update.mutate(
+                          { id: m.id, name: m.public_name, patch: { enabled } },
+                          // Row toggle: report failure by toast (no inline surface).
+                          { onError: (err) => toast.error(`Failed to update ${m.public_name}`, { description: err.message }) },
+                        )
+                      }
                     />
                   </TableCell>
                   <TableCell>
@@ -235,7 +242,14 @@ function ModelForm({
       enabled,
     }
     if (!model) {
-      create.mutate(values, { onSuccess: onDone })
+      create.mutate(values, {
+        // Create toasts live at the call site (the hook is shared with flows
+        // that must stay quiet); update toasts come from the hook.
+        onSuccess: (m) => {
+          toast.success(`Published ${m.public_name}`)
+          onDone()
+        },
+      })
       return
     }
     const patch = diffFields<GwModelPatch>(model, values)

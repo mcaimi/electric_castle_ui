@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { ChevronRight, MoreHorizontal, Plus } from 'lucide-react'
+import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -129,7 +130,13 @@ export function GatewayMcpPage() {
                           checked={s.enabled}
                           aria-label={s.enabled ? `Disable ${s.label}` : `Enable ${s.label}`}
                           disabled={update.isPending}
-                          onCheckedChange={(enabled) => update.mutate({ id: s.id, label: s.label, patch: { enabled } })}
+                          onCheckedChange={(enabled) =>
+                            update.mutate(
+                              { id: s.id, label: s.label, patch: { enabled } },
+                              // Row toggle: report failure by toast (no inline surface).
+                              { onError: (err) => toast.error(`Failed to update ${s.label}`, { description: err.message }) },
+                            )
+                          }
                         />
                       </TableCell>
                       <TableCell>
@@ -246,7 +253,14 @@ function McpForm({ gateway, server, onDone }: { gateway: string; server: GwMcpSe
           headers: parsedHeaders,
           enabled,
         },
-        { onSuccess: onDone },
+        {
+          // Create toasts live at the call site (convention, see
+          // docs/frontend-architecture.md); update toasts come from the hook.
+          onSuccess: (s) => {
+            toast.success(`Registered ${s.label}`)
+            onDone()
+          },
+        },
       )
       return
     }

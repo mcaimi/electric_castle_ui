@@ -161,7 +161,6 @@ function DeleteDialog({
 }) {
   const [force, setForce] = useState(false)
   const del = useDeleteInstance(backend)
-  const timedOut = del.error instanceof ApiError && del.error.code === 'stop_timeout'
 
   return (
     <ConfirmDialog
@@ -198,13 +197,6 @@ function DeleteDialog({
           Force: kill without a grace period
         </Label>
       </div>
-      {del.error && (
-        <p role="alert" className="text-destructive text-sm">
-          {timedOut
-            ? 'The instance did not stop in time. Retry with “Force” to kill it immediately.'
-            : del.error.message}
-        </p>
-      )}
     </ConfirmDialog>
   )
 }

@@ -200,7 +200,6 @@ export function useUpdateEndpoint(g: string) {
     {
       invalidate: [gatewayKeys.endpoints(g)],
       success: (v) => `Updated ${v.name}`,
-      failure: (v) => `Updating ${v.name} failed`,
     },
   )
 }
@@ -250,7 +249,6 @@ export function useUpdateModel(g: string) {
     {
       invalidate: [gatewayKeys.models(g)],
       success: (v) => `Updated ${v.name}`,
-      failure: (v) => `Updating ${v.name} failed`,
     },
   )
 }
@@ -285,7 +283,6 @@ export function useUpdateKey(g: string) {
     {
       invalidate: [gatewayKeys.keys(g)],
       success: (v) => `Updated ${v.name}`,
-      failure: (v) => `Updating ${v.name} failed`,
     },
   )
 }
@@ -303,7 +300,9 @@ export function useRevokeKey(g: string) {
 
 export function useCreateMcpServer(g: string) {
   return useGwMutation((body: GwMcpServerIn) => unwrap(gatewayClient(g).POST('/admin/mcp-servers', { body })),
-    { invalidate: [gatewayKeys.mcpServers(g)], success: (v) => `Registered ${v.label}` },
+    // Creates toast at their call sites, per the mutation feedback convention
+    // (see docs/frontend-architecture.md); update/delete toasts live in hooks.
+    { invalidate: [gatewayKeys.mcpServers(g)] },
   )
 }
 
@@ -318,7 +317,6 @@ export function useUpdateMcpServer(g: string) {
     {
       invalidate: [gatewayKeys.mcpServers(g), gatewayKeys.keys(g)],
       success: (v) => `Updated ${v.label}`,
-      failure: (v) => `Updating ${v.label} failed`,
     },
   )
 }

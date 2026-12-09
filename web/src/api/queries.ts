@@ -356,6 +356,15 @@ export function useDeleteInstance(backend: string) {
       setTimeout(() => qc.removeQueries({ queryKey: key }), 0)
       toast.success(`Deleted ${v.ref}`)
     },
+    // Confirm dialogs report failure by toast (no inline surface); the caller's
+    // own onError (e.g. auto-checking "Force" on stop_timeout) still runs.
+    onError: (e, v) =>
+      toast.error(`Deleting ${v.ref} failed`, {
+        description:
+          e instanceof ApiError && e.code === 'stop_timeout'
+            ? 'The instance did not stop in time. Retry with “Force” to kill it immediately.'
+            : e.message,
+      }),
     onSettled: () => invalidate(),
   })
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { MoreHorizontal, Plus } from 'lucide-react'
+import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -191,7 +192,13 @@ export function GatewayKeysPage() {
                           </DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => setEditing(k)}>Edit grants and limits…</DropdownMenuItem>
                           <DropdownMenuItem
-                            onSelect={() => update.mutate({ id: k.id, name: k.name, patch: { enabled: !k.enabled } })}
+                            onSelect={() =>
+                              update.mutate(
+                                { id: k.id, name: k.name, patch: { enabled: !k.enabled } },
+                                // Row toggle: report failure by toast (no inline surface).
+                                { onError: (err) => toast.error(`Failed to update ${k.name}`, { description: err.message }) },
+                              )
+                            }
                           >
                             {k.enabled ? 'Disable' : 'Enable'}
                           </DropdownMenuItem>
