@@ -24,6 +24,8 @@ import { ApiError } from '@/api/client'
 import { hasScope, useBackend } from '@/api/backends'
 import {
   useInstances,
+  useRescanRuntime,
+  useRescanRuntimes,
   useRuntime,
   useRuntimeEnv,
   useRuntimeModels,
@@ -78,9 +80,20 @@ export function RuntimeStateBadge({ runtime }: { runtime: Pick<RuntimeSummary, '
   )
 }
 
+function RescanButton({ label, pending, onClick }: { label: string; pending: boolean; onClick: () => void }) {
+  return (
+    <Button type="button" variant="outline" size="sm" onClick={onClick} disabled={pending}>
+      <RefreshCw className={cn('size-4', pending && 'animate-spin')} />
+      {label}
+    </Button>
+  )
+}
+
 export function RuntimesPage() {
   const { backend } = useParams({ from: '/b/$backend' })
   const { data: runtimes, isPending, error } = useRuntimes(backend)
+  const isAdmin = hasScope(useBackend(backend), 'admin')
+  const rescan = useRescanRuntimes(backend)
   const { data: instances } = useInstances(backend)
   const usage = useMemo(() => instancesByRuntime(instances), [instances])
 
@@ -89,6 +102,15 @@ export function RuntimesPage() {
       <PageHeader
         title="Runtimes"
         description="vLLM installations configured on this backend, and the models in their Hugging Face caches."
+        actions={
+          isAdmin && (
+            <RescanButton
+              label="Re-probe All Runtimes"
+              pending={rescan.isPending}
+              onClick={() => rescan.mutate()}
+            />
+          )
+        }
       />
       {error && <ErrorState error={error} />}
       {isPending && <Skeleton className="h-48 rounded-xl" />}
@@ -157,6 +179,7 @@ export function RuntimeDetailPage() {
   const { data: rt, isPending, error } = useRuntime(backend, name)
   const status = useBackend(backend)
   const isAdmin = hasScope(status, 'admin')
+  const rescan = useRescanRuntime(backend, name)
   const { data: instances } = useInstances(backend)
   const using = useMemo(() => instancesByRuntime(instances).get(name) ?? [], [instances, name])
 
@@ -180,7 +203,18 @@ export function RuntimeDetailPage() {
       <PageHeader
         title={`Runtime · ${rt.name}`}
         description={rt.version ? `vLLM ${rt.version}` : undefined}
-        actions={<RuntimeStateBadge runtime={rt} />}
+        actions={
+          <>
+            <RuntimeStateBadge runtime={rt} />
+            {isAdmin && (
+              <RescanButton
+                label="Re-probe runtime"
+                pending={rescan.isPending}
+                onClick={() => rescan.mutate()}
+              />
+            )}
+          </>
+        }
       />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
