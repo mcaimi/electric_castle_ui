@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useDefaultLayout } from 'react-resizable-panels'
-import { useQueries } from '@tanstack/react-query'
 import { ChevronRight, Server, Zap } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -13,10 +12,8 @@ import { InstanceDrawer } from './instance-drawer'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Meter } from '@/components/viz/meter'
 import { useBackends } from '@/api/backends'
-import { queryKeys, useMetricsSummary } from '@/api/queries'
-import { backendClient, unwrap } from '@/api/client'
+import { instancesQuery, summaryQuery, useAcrossBackends, useMetricsSummary } from '@/api/queries'
 import { formatBytes, formatNumber, formatRatio } from '@/lib/format'
-import { POLL } from '@/lib/poll'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { aggregateSummaries, type FleetTotals } from '@/lib/fleet-totals'
 import type { BackendStatus, InstanceView, MetricsSummary } from '@/api/types'
@@ -79,16 +76,8 @@ type FleetInstance = { backend: BackendStatus; instance: InstanceView }
 
 /** Every instance on every readable node, one card each. */
 function FleetInstances({ backends }: { backends: BackendStatus[] }) {
-  const readable = backends.filter(canRead)
   // Same query keys as useInstances, so these share the cache with the per-node pages.
-  const results = useQueries({
-    queries: readable.map((b) => ({
-      queryKey: queryKeys.instances(b.id),
-      queryFn: () =>
-        unwrap(backendClient(b.id).GET('/api/v1/instances')).then((r) => r.items),
-      refetchInterval: POLL.instanceList,
-    })),
-  })
+  const { results, readable } = useAcrossBackends(backends, instancesQuery)
   const items: FleetInstance[] = results
     .flatMap((r, i) => (r.data ?? []).map((instance) => ({ backend: readable[i], instance })))
     .sort(
@@ -278,15 +267,8 @@ function BackendRow({ backend }: { backend: BackendStatus }) {
 }
 
 function FleetResources({ backends }: { backends: BackendStatus[] }) {
-  const readable = backends.filter(canRead)
   // Same query keys as the per-row hooks, so these share the cache and polling.
-  const results = useQueries({
-    queries: readable.map((b) => ({
-      queryKey: queryKeys.summary(b.id),
-      queryFn: () => unwrap(backendClient(b.id).GET('/api/v1/metrics/summary')),
-      refetchInterval: POLL.live,
-    })),
-  })
+  const { results, readable } = useAcrossBackends(backends, summaryQuery)
   const summaries = results.map((r) => r.data).filter((d): d is MetricsSummary => d != null)
   const loading = readable.length > 0 && summaries.length === 0 && results.some((r) => r.isPending)
   const t = aggregateSummaries(summaries)

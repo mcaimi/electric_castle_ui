@@ -1,7 +1,15 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type QueryKey,
+} from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ApiError, backendClient, unwrap } from './client'
 import type {
+  BackendStatus,
   GpuRequest,
   InstanceSpec,
   InstanceSpecPatch,
@@ -31,13 +39,35 @@ export const queryKeys = {
     ['backend', b, 'runtimes', name, sub] as const,
 }
 
-export function useMetricsSummary(backend: string, enabled = true) {
-  return useQuery({
+/**
+ * The same per-backend query across every readable backend, results aligned with the
+ * returned `readable` list. Unreachable or read-less backends are skipped, matching the
+ * fleet views' behavior. Build functions come from the shared factories below
+ * (`instancesQuery`, `summaryQuery`), so every consumer of a cache key polls at the
+ * same pace.
+ */
+export function useAcrossBackends<T>(
+  backends: BackendStatus[],
+  build: (b: string) => { queryKey: QueryKey; queryFn: () => Promise<T> },
+) {
+  const readable = backends.filter((b) => b.reachable && b.scopes.includes('read'))
+  const results = useQueries({
+    queries: readable.map((b) => build(b.id)),
+  })
+  return { results, readable }
+}
+
+/** Metrics summary options, shared by the per-node hooks and the fleet resources card. */
+export function summaryQuery(backend: string) {
+  return {
     queryKey: queryKeys.summary(backend),
     queryFn: () => unwrap(backendClient(backend).GET('/api/v1/metrics/summary')),
     refetchInterval: POLL.live,
-    enabled,
-  })
+  }
+}
+
+export function useMetricsSummary(backend: string, enabled = true) {
+  return useQuery({ ...summaryQuery(backend), enabled })
 }
 
 export function useGpus(backend: string) {
@@ -165,12 +195,17 @@ export function useRuntimeModels(backend: string, name: string | undefined) {
   })
 }
 
-export function useInstances(backend: string) {
-  return useQuery({
+/** Instance list options, shared by the per-node page, the fleet grid and the expose picker. */
+export function instancesQuery(backend: string) {
+  return {
     queryKey: queryKeys.instances(backend),
     queryFn: () => unwrap(backendClient(backend).GET('/api/v1/instances')).then((r) => r.items),
     refetchInterval: POLL.instanceList,
-  })
+  }
+}
+
+export function useInstances(backend: string) {
+  return useQuery(instancesQuery(backend))
 }
 
 export function useInstance(backend: string, ref: string) {

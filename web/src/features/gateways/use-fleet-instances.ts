@@ -1,13 +1,10 @@
-import { useQueries } from '@tanstack/react-query'
 import { useBackends } from '@/api/backends'
-import { backendClient, unwrap } from '@/api/client'
-import { queryKeys } from '@/api/queries'
-import { POLL } from '@/lib/poll'
+import { instancesQuery, useAcrossBackends } from '@/api/queries'
 import { exposableInstances, type ExposableInstance } from './gateway-utils'
 
 /**
  * Running instances with an endpoint on every reachable, readable backend. Uses the same
- * query keys as the Inference pages, so the cache is shared.
+ * query keys and cadence as the Inference pages, so the cache is shared.
  */
 export function useExposableInstances(): {
   /** Running, so they can be exposed now. */
@@ -18,14 +15,7 @@ export function useExposableInstances(): {
   failedBackends: string[]
 } {
   const { data: backends, isPending: backendsPending } = useBackends()
-  const readable = (backends ?? []).filter((b) => b.reachable && b.scopes.includes('read'))
-  const results = useQueries({
-    queries: readable.map((b) => ({
-      queryKey: queryKeys.instances(b.id),
-      queryFn: () => unwrap(backendClient(b.id).GET('/api/v1/instances')).then((r) => r.items),
-      refetchInterval: POLL.fleet,
-    })),
-  })
+  const { results, readable } = useAcrossBackends(backends ?? [], instancesQuery)
   const entries = readable.map((backend, i) => ({ backend, instances: results[i]?.data }))
   return {
     instances: exposableInstances(entries),
