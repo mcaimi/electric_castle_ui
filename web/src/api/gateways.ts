@@ -9,6 +9,7 @@ import {
 import { toast } from 'sonner'
 import { unwrap } from './client'
 import { fetchGateways, gatewayClient } from './gateway-client'
+import { POLL } from '@/lib/poll'
 import type {
   GatewayStatus,
   GwDiscoverIn,
@@ -39,7 +40,7 @@ export function useGateways() {
   return useQuery({
     queryKey: gatewayKeys.all,
     queryFn: fetchGateways,
-    refetchInterval: 10_000,
+    refetchInterval: POLL.fleet,
   })
 }
 
@@ -55,14 +56,11 @@ export function isUsable(g: GatewayStatus | undefined): boolean {
 
 // --- reads -------------------------------------------------------------------
 
-const LIST_POLL = 15_000
-const USAGE_POLL = 30_000
-
 export function endpointsQuery(g: string) {
   return {
     queryKey: gatewayKeys.endpoints(g),
     queryFn: () => unwrap(gatewayClient(g).GET('/admin/backends')),
-    refetchInterval: LIST_POLL,
+    refetchInterval: POLL.gatewayList,
   }
 }
 
@@ -70,7 +68,7 @@ export function modelsQuery(g: string) {
   return {
     queryKey: gatewayKeys.models(g),
     queryFn: () => unwrap(gatewayClient(g).GET('/admin/models')),
-    refetchInterval: LIST_POLL,
+    refetchInterval: POLL.gatewayList,
   }
 }
 
@@ -78,7 +76,7 @@ export function keysQuery(g: string) {
   return {
     queryKey: gatewayKeys.keys(g),
     queryFn: () => unwrap(gatewayClient(g).GET('/admin/keys')),
-    refetchInterval: LIST_POLL,
+    refetchInterval: POLL.gatewayList,
   }
 }
 
@@ -86,7 +84,7 @@ export function usageQuery(g: string, q: GwUsageQuery) {
   return {
     queryKey: gatewayKeys.usage(g, q),
     queryFn: () => unwrap(gatewayClient(g).GET('/admin/usage', { params: { query: q } })),
-    refetchInterval: USAGE_POLL,
+    refetchInterval: POLL.settled,
     placeholderData: keepPreviousData,
   }
 }
@@ -111,7 +109,7 @@ export function useGwMcpServers(g: string, enabled = true) {
   return useQuery({
     queryKey: gatewayKeys.mcpServers(g),
     queryFn: () => unwrap(gatewayClient(g).GET('/admin/mcp-servers')),
-    refetchInterval: LIST_POLL,
+    refetchInterval: POLL.gatewayList,
     enabled,
   })
 }

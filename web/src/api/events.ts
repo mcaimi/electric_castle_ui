@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { backendClient, unwrap } from './client'
 import type { EventView } from './types'
+import { POLL } from '@/lib/poll'
 
 export const EVENT_PAGE = 500
 export const EVENT_KEEP = 1_000
@@ -43,7 +44,8 @@ export function useEventStream(key: QueryKey, fetchPage: FetchPage, live = true)
       return pullForward(prev?.events ?? [], fetchPage)
     },
     // Keep pulling quickly until caught up, then settle to the normal poll.
-    refetchInterval: (q) => (q.state.data?.catchingUp ? 250 : live ? 5_000 : false),
+    refetchInterval: (q) =>
+      q.state.data?.catchingUp ? POLL.eventCatchup : live ? POLL.live : false,
   })
 }
 
@@ -89,4 +91,5 @@ export const EVENT_TYPES = [
   'orphan.killed',
   'orphan.adopted',
   'orphan.ignored',
+  'runtime.rescanned',
 ] as const

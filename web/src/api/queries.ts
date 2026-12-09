@@ -1,8 +1,17 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ApiError, backendClient, unwrap } from './client'
-import type { GpuRequest, InstanceSpec, InstanceSpecPatch, InstanceStatus, Scope } from './types'
+import type {
+  GpuRequest,
+  InstanceSpec,
+  InstanceSpecPatch,
+  InstanceStatus,
+  RuntimeDetail,
+  RuntimeSummary,
+  Scope,
+} from './types'
 import { backendKeys } from './backends'
+import { POLL } from '@/lib/poll'
 import { instancePollMs } from '@/lib/status'
 import { useEventStream } from './events'
 
@@ -26,7 +35,7 @@ export function useMetricsSummary(backend: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.summary(backend),
     queryFn: () => unwrap(backendClient(backend).GET('/api/v1/metrics/summary')),
-    refetchInterval: 5_000,
+    refetchInterval: POLL.live,
     enabled,
   })
 }
@@ -35,7 +44,7 @@ export function useGpus(backend: string) {
   return useQuery({
     queryKey: queryKeys.gpus(backend),
     queryFn: () => unwrap(backendClient(backend).GET('/api/v1/gpus')).then((r) => r.items),
-    refetchInterval: 5_000,
+    refetchInterval: POLL.live,
   })
 }
 
@@ -44,13 +53,13 @@ export function useGpu(backend: string, uuid: string) {
     queryKey: queryKeys.gpu(backend, uuid),
     queryFn: () =>
       unwrap(backendClient(backend).GET('/api/v1/gpus/{uuid}', { params: { path: { uuid } } })),
-    refetchInterval: 5_000,
+    refetchInterval: POLL.live,
   })
 }
 
 // Versions come from the backend's startup probe; poll fast only while a probe is running.
 function runtimesPollMs(items: { checked: boolean }[] | undefined): number {
-  return items?.some((r) => !r.checked) ? 5_000 : 30_000
+  return items?.some((r) => !r.checked) ? POLL.live : POLL.settled
 }
 
 export function useRuntimes(backend: string) {
@@ -69,6 +78,60 @@ export function useRuntime(backend: string, name: string) {
         backendClient(backend).GET('/api/v1/runtimes/{name}', { params: { path: { name } } }),
       ),
     refetchInterval: (q) => runtimesPollMs(q.state.data ? [q.state.data] : undefined),
+  })
+}
+
+/** Fold fresh probe results into the cached runtime list and any cached detail views. */
+function useStoreRuntimeSummaries(backend: string) {
+  const qc = useQueryClient()
+  return (items: RuntimeSummary[]) => {
+    const byName = new Map(items.map((r) => [r.name, r]))
+    qc.setQueryData<RuntimeSummary[]>(queryKeys.runtimes(backend), (old) =>
+      old ? old.map((r) => ({ ...r, ...byName.get(r.name) })) : items,
+    )
+    for (const r of items) {
+      qc.setQueryData<RuntimeDetail>(queryKeys.runtime(backend, r.name), (old) =>
+        old ? { ...old, ...r } : old,
+      )
+    }
+  }
+}
+
+/** Re-run the version probe for every runtime (admin). Resolves once all probes finish. */
+export function useRescanRuntimes(backend: string) {
+  const store = useStoreRuntimeSummaries(backend)
+  return useMutation({
+    mutationFn: () =>
+      unwrap(backendClient(backend).POST('/api/v1/runtimes/rescan')).then((r) => r.items),
+    onSuccess: (items) => {
+      store(items)
+      const broken = items.filter((r) => r.error)
+      if (broken.length === 0) toast.success(`Re-probed ${items.length} runtimes`)
+      else
+        toast.warning(`Re-probed ${items.length} runtimes, ${broken.length} broken`, {
+          description: broken.map((r) => r.name).join(', '),
+        })
+    },
+    onError: (e) => toast.error('Re-probe failed', { description: e.message }),
+  })
+}
+
+/** Re-run the version probe for one runtime (admin). Resolves once the probe finishes. */
+export function useRescanRuntime(backend: string, name: string) {
+  const store = useStoreRuntimeSummaries(backend)
+  return useMutation({
+    mutationFn: () =>
+      unwrap(
+        backendClient(backend).POST('/api/v1/runtimes/{name}/rescan', {
+          params: { path: { name } },
+        }),
+      ),
+    onSuccess: (rt) => {
+      store([rt])
+      if (rt.error) toast.warning(`Re-probed ${rt.name}: broken`, { description: rt.error })
+      else toast.success(`Re-probed ${rt.name}`, { description: rt.version ? `vLLM ${rt.version}` : undefined })
+    },
+    onError: (e) => toast.error(`Re-probe ${name} failed`, { description: e.message }),
   })
 }
 
@@ -98,7 +161,7 @@ export function useRuntimeModels(backend: string, name: string | undefined) {
       ),
     enabled: !!name,
     staleTime: 30_000,
-    refetchInterval: 60_000,
+    refetchInterval: POLL.runtimeModels,
   })
 }
 
@@ -106,7 +169,7 @@ export function useInstances(backend: string) {
   return useQuery({
     queryKey: queryKeys.instances(backend),
     queryFn: () => unwrap(backendClient(backend).GET('/api/v1/instances')).then((r) => r.items),
-    refetchInterval: 3_000,
+    refetchInterval: POLL.instanceList,
   })
 }
 
@@ -141,7 +204,7 @@ export function useInstanceRuns(backend: string, ref: string) {
       unwrap(
         backendClient(backend).GET('/api/v1/instances/{ref}/runs', { params: { path: { ref } } }),
       ).then((r) => r.items),
-    refetchInterval: 10_000,
+    refetchInterval: POLL.fleet,
   })
 }
 
@@ -168,7 +231,7 @@ export function useInstanceLogs(
           params: { path: { ref }, query: { tail: opts.tail, run: opts.run } },
         }),
       ),
-    refetchInterval: opts.follow ? 3_000 : false,
+    refetchInterval: opts.follow ? POLL.instanceList : false,
     placeholderData: keepPreviousData,
   })
 }
@@ -191,7 +254,7 @@ export function usePlan(backend: string, gpu: GpuRequest | null) {
     },
     enabled: gpu !== null,
     placeholderData: keepPreviousData,
-    refetchInterval: 10_000,
+    refetchInterval: POLL.fleet,
   })
 }
 
@@ -298,7 +361,7 @@ export function useApiKeys(backend: string, enabled = true) {
   return useQuery({
     queryKey: ['backend', backend, 'api-keys'],
     queryFn: () => unwrap(backendClient(backend).GET('/api/v1/api-keys')).then((r) => r.items),
-    refetchInterval: 30_000,
+    refetchInterval: POLL.settled,
     enabled,
   })
 }
