@@ -1,16 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { MoreHorizontal, Pencil, Play, RotateCw, Square, Trash2, OctagonX } from 'lucide-react'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
@@ -21,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ApiError } from '@/api/client'
 import { hasScope, useBackend } from '@/api/backends'
 import { useDeleteInstance, useInstanceAction } from '@/api/queries'
@@ -173,59 +164,47 @@ function DeleteDialog({
   const timedOut = del.error instanceof ApiError && del.error.code === 'stop_timeout'
 
   return (
-    <AlertDialog
+    <ConfirmDialog
       open={open}
-      onOpenChange={(o) => {
-        if (!o) del.reset()
-        onOpenChange(o)
+      title={`Delete ${instanceRef}?`}
+      confirmLabel={del.isPending ? 'Deleting…' : 'Delete'}
+      pending={del.isPending}
+      onClose={() => {
+        del.reset()
+        onOpenChange(false)
       }}
+      onConfirm={() =>
+        del.mutate(
+          { ref: instanceRef, force },
+          {
+            onSuccess: () => {
+              onOpenChange(false)
+              onDeleted?.()
+            },
+            onError: (err) => {
+              if (err instanceof ApiError && err.code === 'stop_timeout') setForce(true)
+            },
+          },
+        )
+      }
     >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete {instanceRef}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The instance is stopped (if running), then its spec, runs and events are removed. This
-            cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <div className="flex items-center gap-2">
-          <Checkbox id="force-delete" checked={force} onCheckedChange={(c) => setForce(c === true)} />
-          <Label htmlFor="force-delete" className="font-normal">
-            Force: kill without a grace period
-          </Label>
-        </div>
-        {del.error && (
-          <p role="alert" className="text-destructive text-sm">
-            {timedOut
-              ? 'The instance did not stop in time. Retry with “Force” to kill it immediately.'
-              : del.error.message}
-          </p>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={del.isPending}
-            onClick={(e) => {
-              e.preventDefault()
-              del.mutate(
-                { ref: instanceRef, force },
-                {
-                  onSuccess: () => {
-                    onOpenChange(false)
-                    onDeleted?.()
-                  },
-                  onError: (err) => {
-                    if (err instanceof ApiError && err.code === 'stop_timeout') setForce(true)
-                  },
-                },
-              )
-            }}
-          >
-            {del.isPending ? 'Deleting…' : 'Delete'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      <p>
+        The instance is stopped (if running), then its spec, runs and events are removed. This
+        cannot be undone.
+      </p>
+      <div className="flex items-center gap-2">
+        <Checkbox id="force-delete" checked={force} onCheckedChange={(c) => setForce(c === true)} />
+        <Label htmlFor="force-delete" className="font-normal">
+          Force: kill without a grace period
+        </Label>
+      </div>
+      {del.error && (
+        <p role="alert" className="text-destructive text-sm">
+          {timedOut
+            ? 'The instance did not stop in time. Retry with “Force” to kill it immediately.'
+            : del.error.message}
+        </p>
+      )}
+    </ConfirmDialog>
   )
 }

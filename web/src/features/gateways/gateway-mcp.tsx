@@ -37,7 +37,8 @@ import {
 } from '@/api/gateways'
 import type { GwMcpServer, GwMcpServerPatch } from '@/api/gateway-types'
 import { cn } from '@/lib/utils'
-import { ConfirmDialog, FormError } from './gateway-common'
+import { FormError } from './gateway-common'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { parseHeaders } from './gateway-utils'
 
 export function GatewayMcpPage() {

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
-import { KeyRound, MoreHorizontal, Plus } from 'lucide-react'
+import { MoreHorizontal, Plus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -26,7 +26,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { CopyButton, ErrorState, Mono, RelativeTime, useNow } from '@/components/common'
+import { ErrorState, Mono, RelativeTime, useNow } from '@/components/common'
+import { SecretReveal } from '@/components/secret-reveal'
+import { secretGuard } from '@/components/secret-guard'
 import { PageHeader } from '@/components/page-header'
 import { Meter } from '@/components/viz/meter'
 import {
@@ -41,7 +43,8 @@ import {
 import type { GwKey, GwKeyCreated, GwKeyPatch, GwMcpGrant, GwMcpServer } from '@/api/gateway-types'
 import { formatCompact, formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { ConfirmDialog, FormError } from './gateway-common'
+import { FormError } from './gateway-common'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { diffFields, keyState, parseOptionalNumber, quotaRatio, type KeyState } from './gateway-utils'
 
 const STATE_CLASS: Record<KeyState, string> = {
@@ -243,35 +246,18 @@ function KeyDialog({
   }
   return (
     <Dialog open={!!target} onOpenChange={(o) => !o && close()}>
-      <DialogContent
-        className="sm:max-w-xl"
-        // While the token is on screen, only the explicit button closes the dialog.
-        onInteractOutside={(e) => created && e.preventDefault()}
-        onEscapeKeyDown={(e) => created && e.preventDefault()}
-        showCloseButton={!created}
-      >
+      <DialogContent className="sm:max-w-xl" {...secretGuard(!!created)}>
         {created ? (
-          <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <KeyRound className="size-4" /> Key created
-              </DialogTitle>
-              <DialogDescription>
-                Copy the token now. It is not stored in readable form and will not be shown again.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="bg-muted flex items-center gap-2 rounded-md p-3">
-              <code className="min-w-0 flex-1 font-mono text-xs break-all select-all">{created.key}</code>
-              <CopyButton value={created.key} label="Copy token" />
-            </div>
-            <p className="text-muted-foreground text-sm">
-              Use it as <span className="font-mono">Authorization: Bearer …</span> against the gateway's{' '}
-              <span className="font-mono">/v1</span> API.
-            </p>
-            <DialogFooter>
-              <Button onClick={close}>I have copied the token</Button>
-            </DialogFooter>
-          </>
+          <SecretReveal
+            token={created.key}
+            detail={
+              <>
+                Use it as <span className="font-mono">Authorization: Bearer …</span> against the
+                gateway's <span className="font-mono">/v1</span> API.
+              </>
+            }
+            onDone={close}
+          />
         ) : (
           target && (
             <KeyForm

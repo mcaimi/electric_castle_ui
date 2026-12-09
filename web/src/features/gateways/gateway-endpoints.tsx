@@ -41,7 +41,8 @@ import {
   useUpdateEndpoint,
 } from '@/api/gateways'
 import type { GwDiscoverOut, GwEndpoint, GwEndpointPatch } from '@/api/gateway-types'
-import { ConfirmDialog, FormError, LoopbackWarning } from './gateway-common'
+import { FormError, LoopbackWarning } from './gateway-common'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ExposeInstanceDialog } from './expose-instance-dialog'
 import { useExposableInstances } from './use-fleet-instances'
 import { isLoopback, linkEndpoints, parseHeaders, parseOptionalNumber } from './gateway-utils'

@@ -1,16 +1,6 @@
 import { useState } from 'react'
 import { useParams } from '@tanstack/react-router'
-import { AlertTriangle, KeyRound, Plus } from 'lucide-react'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { AlertTriangle, Plus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -35,7 +25,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { CopyButton, ErrorState, Mono, RelativeTime } from '@/components/common'
+import { ErrorState, Mono, RelativeTime } from '@/components/common'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { SecretReveal } from '@/components/secret-reveal'
+import { secretGuard } from '@/components/secret-guard'
 import { NotFound } from '@/components/not-found'
 import { PageHeader } from '@/components/page-header'
 import { hasScope, useBackend } from '@/api/backends'
@@ -188,33 +181,17 @@ function CreateKeyDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
-      <DialogContent
-        // While the token is on screen, only the explicit button closes the dialog.
-        onInteractOutside={(e) => created && e.preventDefault()}
-        onEscapeKeyDown={(e) => created && e.preventDefault()}
-        showCloseButton={!created}
-      >
+      <DialogContent {...secretGuard(!!created)}>
         {created ? (
-          <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <KeyRound className="size-4" /> Key created
-              </DialogTitle>
-              <DialogDescription>
-                Copy the token now. It is not stored in readable form and will not be shown again.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="bg-muted flex items-center gap-2 rounded-md p-3">
-              <code className="min-w-0 flex-1 font-mono text-xs break-all select-all">{created.token}</code>
-              <CopyButton value={created.token} label="Copy token" />
-            </div>
-            <p className="text-muted-foreground text-sm">
-              {created.name} · <span className="font-mono">{topScope(created.scopes)}</span>
-            </p>
-            <DialogFooter>
-              <Button onClick={close}>I have copied the token</Button>
-            </DialogFooter>
-          </>
+          <SecretReveal
+            token={created.token}
+            detail={
+              <>
+                {created.name} · <span className="font-mono">{topScope(created.scopes)}</span>
+              </>
+            }
+            onDone={close}
+          />
         ) : (
           <form
             onSubmit={(e) => {
@@ -292,35 +269,29 @@ function RevokeDialog({
 }) {
   const revoke = useRevokeApiKey(backend)
   return (
-    <AlertDialog open={!!apiKey} onOpenChange={(o) => !o && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Revoke {apiKey?.name}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Anything using <span className="font-mono">ec_{apiKey?.prefix}_…</span> stops working
-            immediately. This cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {own && (
-          <div className="border-destructive/30 bg-destructive/5 text-destructive flex gap-2 rounded-md border p-3 text-sm">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-            <span>
-              This is the key this console uses for this backend. After revoking it, the console
-              loses access until its configuration is given a new key.
-            </span>
-          </div>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={revoke.isPending}
-            onClick={() => apiKey && revoke.mutate({ id: apiKey.id, name: apiKey.name }, { onSuccess: onClose })}
-          >
-            {own ? 'Revoke anyway' : 'Revoke'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={!!apiKey}
+      title={`Revoke ${apiKey?.name}?`}
+      confirmLabel={own ? 'Revoke anyway' : 'Revoke'}
+      pending={revoke.isPending}
+      onConfirm={() =>
+        apiKey && revoke.mutate({ id: apiKey.id, name: apiKey.name }, { onSuccess: onClose })
+      }
+      onClose={onClose}
+    >
+      <p>
+        Anything using <span className="font-mono">ec_{apiKey?.prefix}_…</span> stops working
+        immediately. This cannot be undone.
+      </p>
+      {own && (
+        <div className="border-destructive/30 bg-destructive/5 text-destructive flex gap-2 rounded-md border p-3 text-sm">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span>
+            This is the key this console uses for this backend. After revoking it, the console
+            loses access until its configuration is given a new key.
+          </span>
+        </div>
+      )}
+    </ConfirmDialog>
   )
 }

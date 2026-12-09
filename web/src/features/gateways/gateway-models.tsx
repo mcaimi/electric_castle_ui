@@ -37,7 +37,8 @@ import {
 } from '@/api/gateways'
 import type { GwEndpoint, GwModel, GwModelPatch } from '@/api/gateway-types'
 import { formatNumber } from '@/lib/format'
-import { ConfirmDialog, FormError } from './gateway-common'
+import { FormError } from './gateway-common'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { diffFields, parseOptionalNumber } from './gateway-utils'
 
 const price = (v: number | null) => (v == null ? '—' : `$${formatNumber(v, 4)}`)
