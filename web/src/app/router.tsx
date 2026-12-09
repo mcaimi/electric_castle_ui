@@ -5,6 +5,7 @@ import {
   lazyRouteComponent,
 } from '@tanstack/react-router'
 import { AppShell } from '@/app/app-shell'
+import { RouteError } from '@/app/error-boundary'
 import { BackendLayout } from '@/app/backend-layout'
 import { GatewayLayout } from '@/app/gateway-layout'
 import { NotFound } from '@/components/not-found'
@@ -188,7 +189,12 @@ const routeTree = rootRoute.addChildren([
   ]),
 ])
 
-export const router = createRouter({ routeTree, defaultPreload: 'intent' })
+// A render crash in any page lands in the shared fallback instead of a blank screen.
+export const router = createRouter({
+  routeTree,
+  defaultPreload: 'intent',
+  defaultErrorComponent: RouteError,
+})
 
 declare module '@tanstack/react-router' {
   interface Register {

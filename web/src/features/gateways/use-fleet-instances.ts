@@ -2,6 +2,7 @@ import { useQueries } from '@tanstack/react-query'
 import { useBackends } from '@/api/backends'
 import { backendClient, unwrap } from '@/api/client'
 import { queryKeys } from '@/api/queries'
+import { POLL } from '@/lib/poll'
 import { exposableInstances, type ExposableInstance } from './gateway-utils'
 
 /**
@@ -22,7 +23,7 @@ export function useExposableInstances(): {
     queries: readable.map((b) => ({
       queryKey: queryKeys.instances(b.id),
       queryFn: () => unwrap(backendClient(b.id).GET('/api/v1/instances')).then((r) => r.items),
-      refetchInterval: 10_000,
+      refetchInterval: POLL.fleet,
     })),
   })
   const entries = readable.map((backend, i) => ({ backend, instances: results[i]?.data }))

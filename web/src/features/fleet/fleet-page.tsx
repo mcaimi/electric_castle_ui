@@ -16,6 +16,7 @@ import { useBackends } from '@/api/backends'
 import { queryKeys, useMetricsSummary } from '@/api/queries'
 import { backendClient, unwrap } from '@/api/client'
 import { formatBytes, formatNumber, formatRatio } from '@/lib/format'
+import { POLL } from '@/lib/poll'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { aggregateSummaries, type FleetTotals } from '@/lib/fleet-totals'
 import type { BackendStatus, InstanceView, MetricsSummary } from '@/api/types'
@@ -85,7 +86,7 @@ function FleetInstances({ backends }: { backends: BackendStatus[] }) {
       queryKey: queryKeys.instances(b.id),
       queryFn: () =>
         unwrap(backendClient(b.id).GET('/api/v1/instances')).then((r) => r.items),
-      refetchInterval: 3_000,
+      refetchInterval: POLL.instanceList,
     })),
   })
   const items: FleetInstance[] = results
@@ -283,7 +284,7 @@ function FleetResources({ backends }: { backends: BackendStatus[] }) {
     queries: readable.map((b) => ({
       queryKey: queryKeys.summary(b.id),
       queryFn: () => unwrap(backendClient(b.id).GET('/api/v1/metrics/summary')),
-      refetchInterval: 5_000,
+      refetchInterval: POLL.live,
     })),
   })
   const summaries = results.map((r) => r.data).filter((d): d is MetricsSummary => d != null)

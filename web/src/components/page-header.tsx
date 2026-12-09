@@ -19,12 +19,3 @@ export function PageHeader({
     </div>
   )
 }
-
-/** Stand-in for a view that is not built yet. */
-export function Placeholder({ children }: { children: ReactNode }) {
-  return (
-    <div className="text-muted-foreground flex min-h-48 items-center justify-center rounded-lg border border-dashed p-8 text-sm">
-      {children}
-    </div>
-  )
-}

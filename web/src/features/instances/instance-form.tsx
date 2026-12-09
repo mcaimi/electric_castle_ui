@@ -70,7 +70,7 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
   const initial = useMemo(
     () => (instance ? fromSpec(instance.spec) : defaultFormValues()),
     // The form is seeded once; polling must not reset what the user is typing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: oxlint honors this form
     [instance?.id],
   )
 

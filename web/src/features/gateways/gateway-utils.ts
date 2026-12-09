@@ -1,5 +1,6 @@
 import type { BackendStatus, InstanceView } from '@/api/types'
 import type { GatewayStatus, GwEndpoint, GwKey, GwUsageRow } from '@/api/gateway-types'
+import { canon } from '@/lib/diff'
 
 // --- gateway state -------------------------------------------------------------
 
@@ -274,13 +275,13 @@ export function toCsv(header: string[], rows: (string | number | null | undefine
 
 // --- forms ------------------------------------------------------------------------------
 
-/** Changed fields only, compared by JSON value; `undefined` in `after` means "leave as is". */
+/** Changed fields only, compared by canonical JSON value; `undefined` in `after` means "leave as is". */
 export function diffFields<T extends object>(before: T, after: Partial<T>): Partial<T> {
   const patch: Partial<T> = {}
   for (const key of Object.keys(after) as (keyof T)[]) {
     const b = after[key]
     if (b === undefined) continue
-    if (JSON.stringify(before[key] ?? null) !== JSON.stringify(b ?? null)) patch[key] = b
+    if (canon(before[key] ?? null) !== canon(b ?? null)) patch[key] = b
   }
   return patch
 }

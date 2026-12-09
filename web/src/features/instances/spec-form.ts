@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { canon } from '@/lib/diff'
 import type {
   GpuRequest,
   HealthOverride,
@@ -308,19 +309,6 @@ export function fromSpec(spec: InstanceSpec): SpecFormValues {
     },
     start: true,
   }
-}
-
-/** Canonical JSON for comparison: keys sorted, null/undefined/empty-object fields dropped. */
-function canon(value: unknown): string {
-  return JSON.stringify(value, (_k, v: unknown) => {
-    if (v && typeof v === 'object' && !Array.isArray(v)) {
-      const entries = Object.entries(v as Record<string, unknown>)
-        .filter(([, x]) => x != null)
-        .sort(([a], [b]) => a.localeCompare(b))
-      return Object.fromEntries(entries)
-    }
-    return v
-  })
 }
 
 const SPEC_KEYS = [

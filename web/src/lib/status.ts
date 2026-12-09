@@ -1,4 +1,5 @@
 import type { InstanceStatus } from '@/api/types'
+import { POLL } from './poll'
 
 export type StatusTone = 'success' | 'info' | 'warning' | 'alert' | 'neutral' | 'danger'
 
@@ -44,5 +45,5 @@ export function statusStyle(status: InstanceStatus): StatusStyle {
 
 /** Poll interval for an instance detail view. */
 export function instancePollMs(status: InstanceStatus | undefined): number {
-  return status && STATUS_STYLES[status].transitional ? 2_000 : 5_000
+  return status && STATUS_STYLES[status].transitional ? POLL.instanceBusy : POLL.live
 }
