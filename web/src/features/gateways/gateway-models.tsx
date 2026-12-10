@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { MoreHorizontal, Plus } from 'lucide-react'
+import { useForm, useWatch, Controller, type Resolver } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Field } from '@/components/field'
 import {
   Dialog,
   DialogContent,
@@ -41,6 +44,7 @@ import { formatNumber } from '@/lib/format'
 import { FormError } from './gateway-common'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { diffFields, parseOptionalNumber } from './gateway-utils'
+import { defaultModelValues, modelFormSchema, type ModelFormValues } from './gateway-forms'
 
 const price = (v: number | null) => (v == null ? '—' : `$${formatNumber(v, 4)}`)
 
@@ -212,37 +216,31 @@ function ModelForm({
 }) {
   const create = useCreateModel(gateway)
   const update = useUpdateModel(gateway)
-  const [publicName, setPublicName] = useState(model?.public_name ?? '')
-  const [endpointId, setEndpointId] = useState<string>(String(model?.backend_id ?? endpoints[0]?.id ?? ''))
-  const [upstream, setUpstream] = useState(model?.upstream_name ?? '')
-  const [context, setContext] = useState(model?.context_window?.toString() ?? '')
-  const [inPrice, setInPrice] = useState(model?.input_price_per_mtok?.toString() ?? '')
-  const [outPrice, setOutPrice] = useState(model?.output_price_per_mtok?.toString() ?? '')
-  const [enabled, setEnabled] = useState(model?.enabled ?? true)
+  const form = useForm<ModelFormValues>({
+    resolver: zodResolver(modelFormSchema) as unknown as Resolver<ModelFormValues>,
+    defaultValues: defaultModelValues(model, endpoints),
+    mode: 'onTouched',
+  })
+  const { register, control, handleSubmit, formState } = form
+  const { errors } = formState
+  const endpointId = useWatch({ control, name: 'endpoint_id' })
   // Suggest upstream names from what the endpoint serves.
   const upstreamModels = useGwUpstreamModels(gateway, endpointId ? Number(endpointId) : null)
   const suggestions = upstreamModels.data ?? []
-
-  const ctx = parseOptionalNumber(context, true)
-  const pin = parseOptionalNumber(inPrice)
-  const pout = parseOptionalNumber(outPrice)
-  const valid =
-    publicName.trim() && endpointId && upstream.trim() && ctx !== undefined && pin !== undefined && pout !== undefined
   const error = create.error ?? update.error
 
-  const submit = () => {
-    if (!valid) return
-    const values = {
-      public_name: publicName.trim(),
-      backend_id: Number(endpointId),
-      upstream_name: upstream.trim(),
-      context_window: ctx ?? null,
-      input_price_per_mtok: pin ?? null,
-      output_price_per_mtok: pout ?? null,
-      enabled,
+  const submit = handleSubmit((values) => {
+    const payload = {
+      public_name: values.public_name.trim(),
+      backend_id: Number(values.endpoint_id),
+      upstream_name: values.upstream_name.trim(),
+      context_window: parseOptionalNumber(values.context_window, true) ?? null,
+      input_price_per_mtok: parseOptionalNumber(values.input_price) ?? null,
+      output_price_per_mtok: parseOptionalNumber(values.output_price) ?? null,
+      enabled: values.enabled,
     }
     if (!model) {
-      create.mutate(values, {
+      create.mutate(payload, {
         // Create toasts live at the call site (the hook is shared with flows
         // that must stay quiet); update toasts come from the hook.
         onSuccess: (m) => {
@@ -252,18 +250,19 @@ function ModelForm({
       })
       return
     }
-    const patch = diffFields<GwModelPatch>(model, values)
+    const patch = diffFields<GwModelPatch>(model, payload)
     if (Object.keys(patch).length === 0) return onDone()
     update.mutate({ id: model.id, name: model.public_name, patch }, { onSuccess: onDone })
-  }
+  })
 
   return (
     <form
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault()
-        submit()
+        void submit()
       }}
+      noValidate
     >
       <DialogHeader>
         <DialogTitle>{model ? `Edit ${model.public_name}` : 'Publish a model'}</DialogTitle>
@@ -271,33 +270,35 @@ function ModelForm({
           The public name is what clients send as <span className="font-mono">model</span>; it can be an alias.
         </DialogDescription>
       </DialogHeader>
-      <div className="space-y-1.5">
-        <Label htmlFor="m-public">Public name</Label>
-        <Input id="m-public" value={publicName} onChange={(e) => setPublicName(e.target.value)} className="font-mono text-sm" autoFocus />
-      </div>
+      <Field label="Public name" error={errors.public_name?.message}>
+        <Input id="m-public" {...register('public_name')} className="font-mono text-sm" autoFocus />
+      </Field>
       <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <Label>Endpoint</Label>
-          <Select value={endpointId} onValueChange={setEndpointId}>
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Select an endpoint" />
-            </SelectTrigger>
-            <SelectContent>
-              {endpoints.map((e) => (
-                <SelectItem key={e.id} value={String(e.id)}>
-                  {e.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="m-upstream">Upstream model</Label>
+        <Field label="Endpoint" error={errors.endpoint_id?.message}>
+          <Controller
+            control={control}
+            name="endpoint_id"
+            render={({ field }) => (
+              <Select value={field.value} onValueChange={field.onChange}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Select an endpoint" />
+                </SelectTrigger>
+                <SelectContent>
+                  {endpoints.map((e) => (
+                    <SelectItem key={e.id} value={String(e.id)}>
+                      {e.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+        </Field>
+        <Field label="Upstream model" error={errors.upstream_name?.message}>
           <Input
             id="m-upstream"
             list="m-upstream-list"
-            value={upstream}
-            onChange={(e) => setUpstream(e.target.value)}
+            {...register('upstream_name')}
             className="font-mono text-sm"
             placeholder={upstreamModels.isFetching ? 'Querying endpoint…' : ''}
           />
@@ -306,24 +307,43 @@ function ModelForm({
               <option key={s} value={s} />
             ))}
           </datalist>
-        </div>
+        </Field>
       </div>
       <div className="grid grid-cols-3 gap-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="m-ctx">Context window</Label>
-          <Input id="m-ctx" inputMode="numeric" value={context} onChange={(e) => setContext(e.target.value)} placeholder="—" aria-invalid={ctx === undefined} />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="m-in">Input $/Mtok</Label>
-          <Input id="m-in" inputMode="decimal" value={inPrice} onChange={(e) => setInPrice(e.target.value)} placeholder="—" aria-invalid={pin === undefined} />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="m-out">Output $/Mtok</Label>
-          <Input id="m-out" inputMode="decimal" value={outPrice} onChange={(e) => setOutPrice(e.target.value)} placeholder="—" aria-invalid={pout === undefined} />
-        </div>
+        <Field label="Context window" error={errors.context_window?.message}>
+          <Input
+            id="m-ctx"
+            inputMode="numeric"
+            {...register('context_window')}
+            placeholder="—"
+            aria-invalid={!!errors.context_window}
+          />
+        </Field>
+        <Field label="Input $/Mtok" error={errors.input_price?.message}>
+          <Input
+            id="m-in"
+            inputMode="decimal"
+            {...register('input_price')}
+            placeholder="—"
+            aria-invalid={!!errors.input_price}
+          />
+        </Field>
+        <Field label="Output $/Mtok" error={errors.output_price?.message}>
+          <Input
+            id="m-out"
+            inputMode="decimal"
+            {...register('output_price')}
+            placeholder="—"
+            aria-invalid={!!errors.output_price}
+          />
+        </Field>
       </div>
       <div className="flex items-center gap-2">
-        <Switch id="m-enabled" checked={enabled} onCheckedChange={setEnabled} />
+        <Controller
+          control={control}
+          name="enabled"
+          render={({ field }) => <Switch id="m-enabled" checked={field.value} onCheckedChange={field.onChange} />}
+        />
         <Label htmlFor="m-enabled" className="font-normal">
           Enabled
         </Label>
@@ -333,7 +353,7 @@ function ModelForm({
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!valid || create.isPending || update.isPending}>
+        <Button type="submit" disabled={create.isPending || update.isPending}>
           {model ? 'Save' : 'Publish'}
         </Button>
       </DialogFooter>

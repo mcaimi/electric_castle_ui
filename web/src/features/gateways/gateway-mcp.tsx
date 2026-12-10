@@ -1,10 +1,13 @@
 import { Fragment, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { ChevronRight, MoreHorizontal, Plus } from 'lucide-react'
+import { useForm, useWatch, Controller, type Resolver } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Field } from '@/components/field'
 import {
   Dialog,
   DialogContent,
@@ -41,6 +44,7 @@ import { cn } from '@/lib/utils'
 import { FormError } from './gateway-common'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { parseHeaders } from './gateway-utils'
+import { defaultMcpValues, mcpFormSchema, type McpFormValues } from './gateway-forms'
 
 export function GatewayMcpPage() {
   const { gateway } = useParams({ from: '/g/$gateway' })
@@ -232,26 +236,26 @@ function ToolList({ gateway, serverId }: { gateway: string; serverId: number }) 
 function McpForm({ gateway, server, onDone }: { gateway: string; server: GwMcpServer | null; onDone: () => void }) {
   const create = useCreateMcpServer(gateway)
   const update = useUpdateMcpServer(gateway)
-  const [label, setLabel] = useState(server?.label ?? '')
-  const [url, setUrl] = useState(server?.url ?? '')
-  const [description, setDescription] = useState(server?.description ?? '')
-  const [headers, setHeaders] = useState('')
-  const [enabled, setEnabled] = useState(server?.enabled ?? true)
-  const urlValid = /^https?:\/\/\S+$/.test(url.trim())
-  const valid = label.trim() && urlValid
+  const form = useForm<McpFormValues>({
+    resolver: zodResolver(mcpFormSchema) as unknown as Resolver<McpFormValues>,
+    defaultValues: defaultMcpValues(server),
+    mode: 'onTouched',
+  })
+  const { register, control, handleSubmit, formState } = form
+  const { errors } = formState
+  const label = useWatch({ control, name: 'label' })
   const error = create.error ?? update.error
 
-  const submit = () => {
-    if (!valid) return
-    const parsedHeaders = parseHeaders(headers)
+  const submit = handleSubmit((values) => {
+    const parsedHeaders = parseHeaders(values.headers)
     if (!server) {
       create.mutate(
         {
-          label: label.trim(),
-          url: url.trim(),
-          description: description.trim() || null,
+          label: values.label.trim(),
+          url: values.url.trim(),
+          description: values.description.trim() || null,
           headers: parsedHeaders,
-          enabled,
+          enabled: values.enabled,
         },
         {
           // Create toasts live at the call site (convention, see
@@ -265,22 +269,23 @@ function McpForm({ gateway, server, onDone }: { gateway: string; server: GwMcpSe
       return
     }
     const patch: GwMcpServerPatch = {}
-    if (label.trim() !== server.label) patch.label = label.trim()
-    if (url.trim() !== server.url) patch.url = url.trim()
-    if ((description.trim() || null) !== server.description) patch.description = description.trim() || null
+    if (values.label.trim() !== server.label) patch.label = values.label.trim()
+    if (values.url.trim() !== server.url) patch.url = values.url.trim()
+    if ((values.description.trim() || null) !== server.description) patch.description = values.description.trim() || null
     if (parsedHeaders) patch.headers = parsedHeaders
-    if (enabled !== server.enabled) patch.enabled = enabled
+    if (values.enabled !== server.enabled) patch.enabled = values.enabled
     if (Object.keys(patch).length === 0) return onDone()
     update.mutate({ id: server.id, label: server.label, patch }, { onSuccess: onDone })
-  }
+  })
 
   return (
     <form
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault()
-        submit()
+        void submit()
       }}
+      noValidate
     >
       <DialogHeader>
         <DialogTitle>{server ? `Edit ${server.label}` : 'Register an MCP server'}</DialogTitle>
@@ -288,34 +293,29 @@ function McpForm({ gateway, server, onDone }: { gateway: string; server: GwMcpSe
           Streamable HTTP MCP endpoint. Keys are granted servers by label.
         </DialogDescription>
       </DialogHeader>
-      <div className="space-y-1.5">
-        <Label htmlFor="mcp-label">Label</Label>
-        <Input id="mcp-label" value={label} onChange={(e) => setLabel(e.target.value)} autoFocus />
-        {server && label.trim() !== server.label && (
-          <p className="text-muted-foreground text-xs">Keys reference the label; check their grants after renaming.</p>
-        )}
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="mcp-url">URL</Label>
+      <Field
+        label="Label"
+        error={errors.label?.message}
+        hint={server && label.trim() !== server.label ? 'Keys reference the label; check their grants after renaming.' : undefined}
+      >
+        <Input id="mcp-label" {...register('label')} autoFocus />
+      </Field>
+      <Field label="URL" error={errors.url?.message}>
         <Input
           id="mcp-url"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
+          {...register('url')}
           placeholder="https://host/mcp"
           className="font-mono text-sm"
-          aria-invalid={!!url && !urlValid}
+          aria-invalid={!!errors.url}
         />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="mcp-desc">Description</Label>
-        <Input id="mcp-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="mcp-headers">Headers</Label>
+      </Field>
+      <Field label="Description">
+        <Input id="mcp-desc" {...register('description')} placeholder="Optional" />
+      </Field>
+      <Field label="Headers">
         <Textarea
           id="mcp-headers"
-          value={headers}
-          onChange={(e) => setHeaders(e.target.value)}
+          {...register('headers')}
           placeholder={
             server?.header_names.length
               ? `Current: ${server.header_names.join(', ')}. Values are never shown; entering headers replaces all of them.`
@@ -324,9 +324,13 @@ function McpForm({ gateway, server, onDone }: { gateway: string; server: GwMcpSe
           className="font-mono text-xs"
           rows={3}
         />
-      </div>
+      </Field>
       <div className="flex items-center gap-2">
-        <Switch id="mcp-enabled" checked={enabled} onCheckedChange={setEnabled} />
+        <Controller
+          control={control}
+          name="enabled"
+          render={({ field }) => <Switch id="mcp-enabled" checked={field.value} onCheckedChange={field.onChange} />}
+        />
         <Label htmlFor="mcp-enabled" className="font-normal">
           Enabled
         </Label>
@@ -336,7 +340,7 @@ function McpForm({ gateway, server, onDone }: { gateway: string; server: GwMcpSe
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!valid || create.isPending || update.isPending}>
+        <Button type="submit" disabled={create.isPending || update.isPending}>
           {server ? 'Save' : 'Register'}
         </Button>
       </DialogFooter>

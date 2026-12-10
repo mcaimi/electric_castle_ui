@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { MoreHorizontal, Plus } from 'lucide-react'
+import { useForm, useWatch, type Resolver } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Field } from '@/components/field'
 import {
   Dialog,
   DialogContent,
@@ -47,6 +50,7 @@ import { cn } from '@/lib/utils'
 import { FormError } from './gateway-common'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { diffFields, keyState, parseOptionalNumber, quotaRatio, type KeyState } from './gateway-utils'
+import { defaultKeyValues, keyFormSchema, type KeyFormValues } from './gateway-forms'
 
 const STATE_CLASS: Record<KeyState, string> = {
   active: 'border-emerald-500/40 text-emerald-700 dark:text-emerald-400',
@@ -281,13 +285,6 @@ function KeyDialog({
   )
 }
 
-/** ISO → value for `<input type="datetime-local">` in local time. */
-function toLocalInput(iso: string | null): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
-}
-
 function KeyForm({
   gateway,
   apiKey,
@@ -303,38 +300,34 @@ function KeyForm({
   const update = useUpdateKey(gateway)
   const models = useGwModels(gateway)
   const servers = useGwMcpServers(gateway)
-  const [name, setName] = useState(apiKey?.name ?? '')
-  const [owner, setOwner] = useState(apiKey?.owner ?? '')
-  const [allModels, setAllModels] = useState(apiKey?.allow_all_models ?? false)
-  const [granted, setGranted] = useState<Set<string>>(new Set(apiKey?.models ?? []))
-  const [mcp, setMcp] = useState<GwMcpGrant[]>(
-    (apiKey?.mcp_servers ?? []).flatMap((g) => (g.label ? [{ label: g.label, allowed_tools: g.allowed_tools }] : [])),
-  )
-  const [quota, setQuota] = useState(apiKey?.token_quota?.toString() ?? '')
-  const [rpm, setRpm] = useState(apiKey?.rpm_limit?.toString() ?? '')
-  const [expires, setExpires] = useState(toLocalInput(apiKey?.expires_at ?? null))
-
-  const quotaValue = parseOptionalNumber(quota, true)
-  const rpmValue = parseOptionalNumber(rpm, true)
-  const valid = name.trim() && quotaValue !== undefined && rpmValue !== undefined
+  const form = useForm<KeyFormValues>({
+    resolver: zodResolver(keyFormSchema) as unknown as Resolver<KeyFormValues>,
+    defaultValues: defaultKeyValues(apiKey),
+    mode: 'onTouched',
+  })
+  const { register, handleSubmit, setValue, formState } = form
+  const { control } = form
+  const { errors } = formState
+  const allModels = useWatch({ control, name: 'all_models' })
+  const granted = useWatch({ control, name: 'models' }) ?? []
+  const mcp = useWatch({ control, name: 'mcp_servers' }) ?? []
   const error = create.error ?? update.error
   // Granted names that are no longer published stay visible so they can be removed.
   const modelNames = [...new Set([...(models.data ?? []).map((m) => m.public_name), ...granted])].sort()
 
-  const submit = () => {
-    if (!valid) return
-    const values = {
-      name: name.trim(),
-      owner: owner.trim() || null,
-      allow_all_models: allModels,
-      models: allModels ? [] : [...granted].sort(),
-      mcp_servers: mcp,
-      token_quota: quotaValue ?? null,
-      rpm_limit: rpmValue ?? null,
-      expires_at: expires ? new Date(expires).toISOString() : null,
+  const submit = handleSubmit((values) => {
+    const payload = {
+      name: values.name.trim(),
+      owner: values.owner.trim() || null,
+      allow_all_models: values.all_models,
+      models: values.all_models ? [] : [...values.models].sort(),
+      mcp_servers: values.mcp_servers,
+      token_quota: parseOptionalNumber(values.quota, true) ?? null,
+      rpm_limit: parseOptionalNumber(values.rpm, true) ?? null,
+      expires_at: values.expires ? new Date(values.expires).toISOString() : null,
     }
     if (!apiKey) {
-      create.mutate(values, { onSuccess: onCreated })
+      create.mutate(payload, { onSuccess: onCreated })
       return
     }
     const before = {
@@ -343,39 +336,38 @@ function KeyForm({
       mcp_servers: apiKey.mcp_servers.map((g) => ({ label: g.label, allowed_tools: g.allowed_tools })),
       expires_at: apiKey.expires_at ? new Date(apiKey.expires_at).toISOString() : null,
     }
-    const patch = diffFields<GwKeyPatch>(before as GwKeyPatch, values)
+    const patch = diffFields<GwKeyPatch>(before as GwKeyPatch, payload)
     if (Object.keys(patch).length === 0) return onDone()
     update.mutate({ id: apiKey.id, name: apiKey.name, patch }, { onSuccess: onDone })
-  }
+  })
 
   return (
     <form
       className="space-y-5"
       onSubmit={(e) => {
         e.preventDefault()
-        submit()
+        void submit()
       }}
+      noValidate
     >
       <DialogHeader>
         <DialogTitle>{apiKey ? `Edit ${apiKey.name}` : 'New API key'}</DialogTitle>
         <DialogDescription>A key can only see and use the models and MCP servers granted to it.</DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="k-name">Name</Label>
-          <Input id="k-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="k-owner">Owner</Label>
-          <Input id="k-owner" value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Optional" />
-        </div>
+        <Field label="Name" error={errors.name?.message}>
+          <Input id="k-name" {...register('name')} autoFocus />
+        </Field>
+        <Field label="Owner">
+          <Input id="k-owner" {...register('owner')} placeholder="Optional" />
+        </Field>
       </div>
 
       <fieldset className="space-y-2">
         <div className="flex items-center justify-between">
           <legend className="text-sm font-medium">Models</legend>
           <div className="flex items-center gap-2">
-            <Switch id="k-all" checked={allModels} onCheckedChange={setAllModels} />
+            <Switch id="k-all" checked={allModels} onCheckedChange={(v) => setValue('all_models', v)} />
             <Label htmlFor="k-all" className="font-normal">
               All models, including future ones
             </Label>
@@ -387,13 +379,8 @@ function KeyForm({
             {modelNames.map((m) => (
               <label key={m} className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded px-2 py-1">
                 <Checkbox
-                  checked={granted.has(m)}
-                  onCheckedChange={(c) => {
-                    const next = new Set(granted)
-                    if (c) next.add(m)
-                    else next.delete(m)
-                    setGranted(next)
-                  }}
+                  checked={granted.includes(m)}
+                  onCheckedChange={(c) => setValue('models', c ? [...granted, m] : granted.filter((x) => x !== m))}
                 />
                 <span className="font-mono text-xs">{m}</span>
                 {!models.data?.some((x) => x.public_name === m) && models.data && (
@@ -420,7 +407,7 @@ function KeyForm({
               server={s}
               grant={mcp.find((g) => g.label === s.label)}
               onChange={(grant) =>
-                setMcp([...mcp.filter((g) => g.label !== s.label), ...(grant ? [grant] : [])])
+                setValue('mcp_servers', [...mcp.filter((g) => g.label !== s.label), ...(grant ? [grant] : [])])
               }
             />
           ))}
@@ -428,18 +415,15 @@ function KeyForm({
       </fieldset>
 
       <div className="grid grid-cols-3 gap-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="k-quota">Token quota</Label>
-          <Input id="k-quota" inputMode="numeric" value={quota} onChange={(e) => setQuota(e.target.value)} placeholder="Unlimited" aria-invalid={quotaValue === undefined} />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="k-rpm">Requests / min</Label>
-          <Input id="k-rpm" inputMode="numeric" value={rpm} onChange={(e) => setRpm(e.target.value)} placeholder="Unlimited" aria-invalid={rpmValue === undefined} />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="k-exp">Expires</Label>
-          <Input id="k-exp" type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} />
-        </div>
+        <Field label="Token quota" error={errors.quota?.message}>
+          <Input id="k-quota" inputMode="numeric" {...register('quota')} placeholder="Unlimited" aria-invalid={!!errors.quota} />
+        </Field>
+        <Field label="Requests / min" error={errors.rpm?.message}>
+          <Input id="k-rpm" inputMode="numeric" {...register('rpm')} placeholder="Unlimited" aria-invalid={!!errors.rpm} />
+        </Field>
+        <Field label="Expires">
+          <Input id="k-exp" type="datetime-local" {...register('expires')} />
+        </Field>
       </div>
       {apiKey && apiKey.token_quota != null && (
         <p className="text-muted-foreground text-xs">
@@ -452,7 +436,7 @@ function KeyForm({
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!valid || create.isPending || update.isPending}>
+        <Button type="submit" disabled={create.isPending || update.isPending}>
           {apiKey ? 'Save' : create.isPending ? 'Creating…' : 'Create key'}
         </Button>
       </DialogFooter>

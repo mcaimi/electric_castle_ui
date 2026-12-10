@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
   Controller,
@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Field, FieldMessage } from '@/components/field'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -694,28 +695,3 @@ function ArgsInput({ value, onChange }: { value: string[]; onChange: (v: string[
   )
 }
 
-function Field({
-  label,
-  error,
-  hint,
-  className,
-  children,
-}: {
-  label: string
-  error?: string
-  hint?: string
-  className?: string
-  children: ReactNode
-}) {
-  return (
-    <div className={cn('space-y-1.5', className)}>
-      <Label className={cn(error && 'text-destructive')}>{label}</Label>
-      {children}
-      {error ? <FieldMessage>{error}</FieldMessage> : hint && <p className="text-muted-foreground text-xs">{hint}</p>}
-    </div>
-  )
-}
-
-function FieldMessage({ children }: { children: ReactNode }) {
-  return <p className="text-destructive text-xs">{children}</p>
-}

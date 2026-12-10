@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { ChevronDown, MoreHorizontal, Plus, Radar } from 'lucide-react'
+import { useForm, useWatch, Controller, type Resolver } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Field } from '@/components/field'
 import {
   Dialog,
   DialogContent,
@@ -46,6 +49,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ExposeInstanceDialog } from './expose-instance-dialog'
 import { useExposableInstances } from './use-fleet-instances'
 import { isLoopback, linkEndpoints, parseHeaders, parseOptionalNumber } from './gateway-utils'
+import { defaultEndpointValues, endpointFormSchema, URL_PATTERN, type EndpointFormValues } from './gateway-forms'
 
 export function GatewayEndpointsPage() {
   const { gateway } = useParams({ from: '/g/$gateway' })
@@ -279,30 +283,28 @@ function EndpointForm({
 }) {
   const create = useCreateEndpoint(gateway)
   const update = useUpdateEndpoint(gateway)
-  const [name, setName] = useState(endpoint?.name ?? '')
-  const [baseUrl, setBaseUrl] = useState(endpoint?.base_url ?? '')
-  const [apiKey, setApiKey] = useState('')
-  const [headers, setHeaders] = useState('')
-  const [timeout, setTimeoutText] = useState(endpoint?.timeout_seconds?.toString() ?? '')
-  const [enabled, setEnabled] = useState(endpoint?.enabled ?? true)
-  const timeoutValue = parseOptionalNumber(timeout)
-  const urlValid = /^https?:\/\/\S+$/.test(baseUrl.trim())
-  const valid = name.trim() && urlValid && timeoutValue !== undefined
+  const form = useForm<EndpointFormValues>({
+    resolver: zodResolver(endpointFormSchema) as unknown as Resolver<EndpointFormValues>,
+    defaultValues: defaultEndpointValues(endpoint),
+    mode: 'onTouched',
+  })
+  const { register, control, handleSubmit, formState } = form
+  const { errors } = formState
+  const base_url = useWatch({ control, name: 'base_url' })
   const error = create.error ?? update.error
 
-  const submit = () => {
-    if (!valid) return
-    const parsedHeaders = parseHeaders(headers)
+  const submit = handleSubmit((values) => {
+    const parsedHeaders = parseHeaders(values.headers)
     if (!endpoint) {
       create.mutate(
         {
-          name: name.trim(),
-          base_url: baseUrl.trim(),
+          name: values.name.trim(),
+          base_url: values.base_url.trim(),
           kind: 'openai_compat',
-          api_key: apiKey.trim() || null,
+          api_key: values.api_key.trim() || null,
           headers: parsedHeaders,
-          timeout_seconds: timeoutValue,
-          enabled,
+          timeout_seconds: parseOptionalNumber(values.timeout) ?? null,
+          enabled: values.enabled,
         },
         {
           onSuccess: (e) => {
@@ -314,23 +316,25 @@ function EndpointForm({
       return
     }
     const patch: GwEndpointPatch = {}
-    if (name.trim() !== endpoint.name) patch.name = name.trim()
-    if (baseUrl.trim() !== endpoint.base_url) patch.base_url = baseUrl.trim()
-    if (apiKey.trim()) patch.api_key = apiKey.trim()
+    if (values.name.trim() !== endpoint.name) patch.name = values.name.trim()
+    if (values.base_url.trim() !== endpoint.base_url) patch.base_url = values.base_url.trim()
+    if (values.api_key.trim()) patch.api_key = values.api_key.trim()
     if (parsedHeaders) patch.headers = parsedHeaders
-    if ((timeoutValue ?? null) !== endpoint.timeout_seconds) patch.timeout_seconds = timeoutValue
-    if (enabled !== endpoint.enabled) patch.enabled = enabled
+    if ((parseOptionalNumber(values.timeout) ?? null) !== endpoint.timeout_seconds)
+      patch.timeout_seconds = parseOptionalNumber(values.timeout) ?? null
+    if (values.enabled !== endpoint.enabled) patch.enabled = values.enabled
     if (Object.keys(patch).length === 0) return onDone()
     update.mutate({ id: endpoint.id, name: endpoint.name, patch }, { onSuccess: onDone })
-  }
+  })
 
   return (
     <form
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault()
-        submit()
+        void submit()
       }}
+      noValidate
     >
       <DialogHeader>
         <DialogTitle>{endpoint ? `Edit ${endpoint.name}` : 'Add custom endpoint'}</DialogTitle>
@@ -340,39 +344,32 @@ function EndpointForm({
             : 'Any OpenAI-compatible server. To publish an electric_castle instance, use “Expose instance” instead.'}
         </DialogDescription>
       </DialogHeader>
-      <div className="space-y-1.5">
-        <Label htmlFor="ep-name">Name</Label>
-        <Input id="ep-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="ep-url">Base URL</Label>
+      <Field label="Name" error={errors.name?.message}>
+        <Input id="ep-name" {...register('name')} autoFocus />
+      </Field>
+      <Field label="Base URL" error={errors.base_url?.message}>
         <Input
           id="ep-url"
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
+          {...register('base_url')}
           placeholder="https://host:8000/v1"
           className="font-mono text-sm"
-          aria-invalid={!!baseUrl && !urlValid}
+          aria-invalid={!!errors.base_url}
         />
-        {urlValid && isLoopback(baseUrl) && <LoopbackWarning url={baseUrl.trim()} />}
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="ep-key">API key</Label>
+        {URL_PATTERN.test(base_url.trim()) && isLoopback(base_url) && <LoopbackWarning url={base_url.trim()} />}
+      </Field>
+      <Field label="API key">
         <Input
           id="ep-key"
           type="password"
           autoComplete="off"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
+          {...register('api_key')}
           placeholder={endpoint?.has_api_key ? 'Set (leave blank to keep)' : 'None'}
         />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="ep-headers">Extra headers</Label>
+      </Field>
+      <Field label="Extra headers">
         <Textarea
           id="ep-headers"
-          value={headers}
-          onChange={(e) => setHeaders(e.target.value)}
+          {...register('headers')}
           placeholder={
             endpoint?.header_names.length
               ? `Current: ${endpoint.header_names.join(', ')}. Entering headers replaces all of them.`
@@ -381,21 +378,23 @@ function EndpointForm({
           className="font-mono text-xs"
           rows={3}
         />
-      </div>
+      </Field>
       <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="ep-timeout">Timeout (s)</Label>
+        <Field label="Timeout (s)" error={errors.timeout?.message}>
           <Input
             id="ep-timeout"
             inputMode="decimal"
-            value={timeout}
-            onChange={(e) => setTimeoutText(e.target.value)}
+            {...register('timeout')}
             placeholder="Gateway default"
-            aria-invalid={timeoutValue === undefined}
+            aria-invalid={!!errors.timeout}
           />
-        </div>
+        </Field>
         <div className="flex items-end gap-2 pb-2">
-          <Switch id="ep-enabled" checked={enabled} onCheckedChange={setEnabled} />
+          <Controller
+            control={control}
+            name="enabled"
+            render={({ field }) => <Switch id="ep-enabled" checked={field.value} onCheckedChange={field.onChange} />}
+          />
           <Label htmlFor="ep-enabled" className="font-normal">
             Enabled
           </Label>
@@ -406,7 +405,7 @@ function EndpointForm({
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!valid || create.isPending || update.isPending}>
+        <Button type="submit" disabled={create.isPending || update.isPending}>
           {endpoint ? 'Save' : 'Add endpoint'}
         </Button>
       </DialogFooter>
