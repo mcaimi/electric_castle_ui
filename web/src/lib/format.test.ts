@@ -1,4 +1,4 @@
-import { formatBytes, formatDuration, formatRatio, secondsSince } from './format'
+import { formatBytes, formatCurrency, formatDuration, formatRatio, secondsSince } from './format'
 
 describe('formatBytes', () => {
   it.each([
@@ -40,5 +40,18 @@ describe('secondsSince', () => {
     expect(secondsSince('2026-11-24T12:00:00Z', now)).toBe(10)
     expect(secondsSince('garbage', now)).toBeNull()
     expect(secondsSince(null, now)).toBeNull()
+  })
+})
+
+describe('formatCurrency', () => {
+  it.each([
+    [null, '—'],
+    [0, '$0.00'],
+    [0.0042, '$0.0042'],
+    [0.000123456, '$0.00012'],
+    [0.5, '$0.50'],
+    [1234.567, '$1,234.57'],
+  ])('%s -> %s', (input, expected) => {
+    expect(formatCurrency(input, 'en-US')).toBe(expected)
   })
 })

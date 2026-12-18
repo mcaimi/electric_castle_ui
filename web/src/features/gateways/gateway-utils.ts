@@ -161,6 +161,10 @@ export interface UsageTotals {
   cached: number
   total: number
   toolCalls: number
+  /** USD, at the model prices in effect when each request was served. */
+  cost: number
+  /** Tokens of requests whose model had no price; not reflected in `cost`. */
+  unpricedTokens: number
   /** Request-weighted mean across rows; null without requests. */
   avgLatencyMs: number | null
 }
@@ -172,6 +176,8 @@ export function sumUsage(rows: readonly GwUsageRow[]): UsageTotals {
   let cached = 0
   let total = 0
   let toolCalls = 0
+  let cost = 0
+  let unpricedTokens = 0
   let latencyWeight = 0
   for (const r of rows) {
     requests += r.requests
@@ -180,6 +186,8 @@ export function sumUsage(rows: readonly GwUsageRow[]): UsageTotals {
     cached += r.cached_tokens ?? 0
     total += r.total_tokens
     toolCalls += r.tool_calls ?? 0
+    cost += r.cost
+    unpricedTokens += r.unpriced_tokens
     latencyWeight += r.avg_latency_ms * r.requests
   }
   return {
@@ -189,6 +197,8 @@ export function sumUsage(rows: readonly GwUsageRow[]): UsageTotals {
     cached,
     total,
     toolCalls,
+    cost,
+    unpricedTokens,
     avgLatencyMs: requests > 0 ? latencyWeight / requests : null,
   }
 }
@@ -262,6 +272,11 @@ export function rankUsage<R extends GwUsageRow>(rows: readonly R[]): (R & { shar
   return [...rows]
     .sort((a, b) => b.total_tokens - a.total_tokens || b.requests - a.requests)
     .map((r) => ({ ...r, share: total > 0 ? r.total_tokens / total : 0 }))
+}
+
+/** No token of the row was priced: its spend is unknown rather than zero. */
+export function isUnpriced(r: Pick<GwUsageRow, 'total_tokens' | 'unpriced_tokens'>): boolean {
+  return r.total_tokens > 0 && r.unpriced_tokens >= r.total_tokens
 }
 
 /** CSV with a header row; values containing separators or quotes are quoted. */

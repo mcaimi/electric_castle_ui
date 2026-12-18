@@ -47,3 +47,17 @@ export function formatCompact(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—'
   return Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value)
 }
+
+/**
+ * US dollars: two decimals, or two significant digits below one cent so small spend
+ * (common with per-Mtok prices) does not read as $0.00.
+ */
+export function formatCurrency(value: number | null | undefined, locale?: string): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  const small = value !== 0 && Math.abs(value) < 0.01
+  return Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'USD',
+    ...(small ? { maximumSignificantDigits: 2 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  }).format(value)
+}

@@ -9,8 +9,8 @@ import { ErrorState } from '@/components/common'
 import { PageHeader } from '@/components/page-header'
 import { useGwKeys, useGwModels, useGwUsage } from '@/api/gateways'
 import type { GwKey, GwUsageQuery, GwUsageRow } from '@/api/gateway-types'
-import { formatCompact, formatNumber } from '@/lib/format'
-import { DailyStackedChart, UsageRangeSelect, UsageRankTable, UsageTiles, type Series } from './usage-charts'
+import { formatCompact, formatCurrency, formatNumber } from '@/lib/format'
+import { DailyStackedChart, SpendCell, UsageRangeSelect, UsageRankTable, UsageTiles, type Series } from './usage-charts'
 import {
   dailySeries,
   daysBetween,
@@ -27,6 +27,11 @@ const TOKEN_SERIES: Series[] = [
   { key: 'input', label: 'Input', color: 'var(--series-1)' },
   { key: 'output', label: 'Output', color: 'var(--series-2)' },
 ]
+
+const SPEND_SERIES: Series[] = [{ key: 'cost', label: 'Spend', color: 'var(--series-1)' }]
+
+/** Axis ticks: whole dollars once the scale allows it, cents below. */
+const formatCurrencyAxis = (v: number) => (Math.abs(v) >= 10 ? `$${formatCompact(v)}` : formatCurrency(v))
 
 function keyLabel(keys: GwKey[] | undefined, id: number | null | undefined): string {
   if (id == null) return '(no key)'
@@ -57,17 +62,29 @@ export function GatewayTelemetry({
     (r) => r._s,
     (r) => r._v,
   )
+  const spend = dailySeries(rows, daysBetween(since), () => 'cost', (r) => r.cost)
   return (
     <div className="space-y-4">
       {day.error && <ErrorState error={day.error} />}
       <UsageTiles totals={sumUsage(rows)} loading={day.isPending} />
-      <DailyStackedChart
-        title="Tokens per day"
-        description="Input and output tokens, UTC days"
-        data={data}
-        series={TOKEN_SERIES}
-        actions={actions}
-      />
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <DailyStackedChart
+          title="Tokens per day"
+          description="Input and output tokens, UTC days"
+          data={data}
+          series={TOKEN_SERIES}
+          actions={actions}
+        />
+        <DailyStackedChart
+          title="Spend per day"
+          description="USD at the model prices when served, UTC days"
+          data={spend}
+          series={SPEND_SERIES}
+          unit="US dollars"
+          format={formatCurrency}
+          formatAxis={formatCurrencyAxis}
+        />
+      </div>
     </div>
   )
 }
@@ -91,7 +108,7 @@ export function GatewayUsagePage() {
 
   const exportCsv = () => {
     const csv = toCsv(
-      ['api_key_id', 'key', 'model', 'requests', 'input_tokens', 'output_tokens', 'cached_tokens', 'total_tokens', 'tool_calls', 'avg_latency_ms'],
+      ['api_key_id', 'key', 'model', 'requests', 'input_tokens', 'output_tokens', 'cached_tokens', 'total_tokens', 'unpriced_tokens', 'cost_usd', 'tool_calls', 'avg_latency_ms'],
       matrix.map((r) => [
         r.api_key_id,
         keyLabel(keys.data, r.api_key_id),
@@ -101,6 +118,8 @@ export function GatewayUsagePage() {
         r.output_tokens,
         r.cached_tokens,
         r.total_tokens,
+        r.unpriced_tokens,
+        r.cost,
         r.tool_calls,
         Math.round(r.avg_latency_ms),
       ]),
@@ -208,6 +227,7 @@ function KeyModelTable({ rows, keys }: { rows: GwUsageRow[]; keys: GwKey[] | und
               <TableHead className="text-right">Input</TableHead>
               <TableHead className="text-right">Output</TableHead>
               <TableHead className="text-right">Cached</TableHead>
+              <TableHead className="text-right">Spend</TableHead>
               <TableHead className="text-right">Tool calls</TableHead>
               <TableHead className="pr-4 text-right">Avg latency</TableHead>
             </TableRow>
@@ -215,7 +235,7 @@ function KeyModelTable({ rows, keys }: { rows: GwUsageRow[]; keys: GwKey[] | und
           <TableBody>
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8} className="text-muted-foreground h-16 text-center">
+                <TableCell colSpan={9} className="text-muted-foreground h-16 text-center">
                   No usage in this period.
                 </TableCell>
               </TableRow>
@@ -228,6 +248,7 @@ function KeyModelTable({ rows, keys }: { rows: GwUsageRow[]; keys: GwKey[] | und
                 <TableCell className="text-right tabular-nums">{formatCompact(r.input_tokens)}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatCompact(r.output_tokens)}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatCompact(r.cached_tokens)}</TableCell>
+                <SpendCell row={r} />
                 <TableCell className="text-right tabular-nums">{formatCompact(r.tool_calls)}</TableCell>
                 <TableCell className="pr-4 text-right tabular-nums">{formatNumber(r.avg_latency_ms, 0)} ms</TableCell>
               </TableRow>

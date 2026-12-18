@@ -172,6 +172,8 @@ function Telemetry({ gateways }: { gateways: GatewayStatus[] }) {
             total_tokens: m.total_tokens + r.total_tokens,
             input_tokens: (m.input_tokens ?? 0) + (r.input_tokens ?? 0),
             output_tokens: (m.output_tokens ?? 0) + (r.output_tokens ?? 0),
+            cost: m.cost + r.cost,
+            unpriced_tokens: m.unpriced_tokens + r.unpriced_tokens,
           }
         : { ...r, model_name: name },
     )

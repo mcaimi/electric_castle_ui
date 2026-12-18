@@ -18,6 +18,7 @@ import {
   parseHeaders,
   parseOptionalNumber,
   rangeSince,
+  isUnpriced,
   rankUsage,
   sumUsage,
   toCsv,
@@ -34,6 +35,8 @@ const row = (over: Partial<GwUsageRow> = {}): GwUsageRow => ({
   tool_calls: 0,
   avg_latency_ms: 100,
   total_tokens: 15,
+  cost: 0,
+  unpriced_tokens: 0,
   ...over,
 })
 
@@ -187,6 +190,18 @@ describe('usage', () => {
     expect(t.total).toBe(30)
     expect(t.avgLatencyMs).toBe(175)
     expect(sumUsage([]).avgLatencyMs).toBeNull()
+  })
+
+  it('sums spend and unpriced tokens', () => {
+    const t = sumUsage([row({ cost: 0.25 }), row({ cost: 0, unpriced_tokens: 15 }), row({ cost: 0.5 })])
+    expect(t.cost).toBe(0.75)
+    expect(t.unpricedTokens).toBe(15)
+  })
+
+  it('flags rows with no priced token', () => {
+    expect(isUnpriced(row({ unpriced_tokens: 15 }))).toBe(true)
+    expect(isUnpriced(row({ unpriced_tokens: 5, cost: 0.1 }))).toBe(false)
+    expect(isUnpriced(row({ total_tokens: 0 }))).toBe(false)
   })
 
   it('treats null token counts as zero', () => {

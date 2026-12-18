@@ -4,56 +4,15 @@
  */
 
 export interface paths {
-    "/v1/responses": {
+    "/healthz": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /**
-         * Create a model response
-         * @description OpenAI Responses API–compatible endpoint. Routes to the backend serving `model`, after checking that the API key is granted that model and is within its quota and rate limit.
-         *
-         *     With `stream: true` the reply is a `text/event-stream` of Responses events (`response.created`, `response.output_text.delta`, `response.mcp_call.completed`, …, `response.completed`). Token usage is reported in the final event.
-         *
-         *     When `mcp` tools are present, the gateway runs the tool loop itself (up to `ECG_MCP_MAX_TOOL_ITERATIONS`) and returns `mcp_list_tools` and `mcp_call` items before the final message.
-         */
-        post: operations["create_response_v1_responses_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/models": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List models available to this key */
-        get: operations["list_models_v1_models_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/models/{model_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Retrieve a model */
-        get: operations["get_model_v1_models__model_id__get"];
+        /** Liveness check */
+        get: operations["healthz_healthz_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -108,10 +67,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Discover and publish upstream models
-         * @description Query the upstream's /models and (optionally) publish each as a gateway model.
-         */
+        /** Discover and publish upstream models */
         post: operations["discover_models_admin_backends__backend_id__discover_post"];
         delete?: never;
         options?: never;
@@ -237,10 +193,7 @@ export interface paths {
         get: operations["get_key_admin_keys__key_id__get"];
         put?: never;
         post?: never;
-        /**
-         * Revoke an API key
-         * @description Revoke (disable) a key. Usage history is retained.
-         */
+        /** Revoke an API key */
         delete: operations["revoke_key_admin_keys__key_id__delete"];
         options?: never;
         head?: never;
@@ -259,51 +212,6 @@ export interface paths {
         get: operations["usage_report_admin_usage_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/healthz": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Liveness check */
-        get: operations["healthz_healthz_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/mcp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * MCP endpoint (Streamable HTTP, JSON-RPC 2.0)
-         * @description A Model Context Protocol server that combines the tools of every MCP server granted to the calling API key. Tools are named `<server_label>__<tool>`; calls are checked against the key's grants and forwarded to the upstream server.
-         *
-         *     Point an MCP client at this URL instead of calling it by hand, e.g.:
-         *
-         *     ```
-         *     claude mcp add --transport http gateway https://<gateway>/mcp --header "Authorization: Bearer ecg_..."
-         *     ```
-         *
-         *     Runs in stateless mode with JSON responses. Supported methods: `initialize`, `tools/list`, `tools/call`, `ping`.
-         */
-        post: operations["mcp_endpoint"];
         delete?: never;
         options?: never;
         head?: never;
@@ -458,44 +366,6 @@ export interface components {
             /** Param */
             param?: string | null;
         };
-        /**
-         * FunctionCallItem
-         * @description A client-side function call the caller must run, then send back as `function_call_output`.
-         */
-        FunctionCallItem: {
-            /**
-             * Id
-             * @example fc_abc123
-             */
-            id: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "function_call";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "in_progress" | "completed";
-            /** Call Id */
-            call_id: string;
-            /** Name */
-            name: string;
-            /**
-             * Arguments
-             * @description JSON-encoded arguments
-             */
-            arguments: string;
-        };
-        /** InputTokensDetails */
-        InputTokensDetails: {
-            /**
-             * Cached Tokens
-             * @default 0
-             */
-            cached_tokens: number;
-        };
         /** KeyCreatedOut */
         KeyCreatedOut: {
             /** Id */
@@ -617,37 +487,6 @@ export interface components {
             /** Enabled */
             enabled?: boolean | null;
         };
-        /**
-         * McpCallItem
-         * @description A tool call the gateway executed on an MCP server.
-         */
-        McpCallItem: {
-            /**
-             * Id
-             * @example mcp_abc123
-             */
-            id: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "mcp_call";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "in_progress" | "completed" | "failed";
-            /** Server Label */
-            server_label: string;
-            /** Name */
-            name: string;
-            /** Arguments */
-            arguments: string;
-            /** Output */
-            output?: string | null;
-            /** Error */
-            error?: string | null;
-        };
         /** McpGrantIn */
         McpGrantIn: {
             /** Label */
@@ -664,28 +503,6 @@ export interface components {
              * @description `null` means every tool on the server
              */
             allowed_tools: string[] | null;
-        };
-        /**
-         * McpListToolsItem
-         * @description Tools made available to the model from one MCP server.
-         */
-        McpListToolsItem: {
-            /**
-             * Id
-             * @example mcpl_abc123
-             */
-            id: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "mcp_list_tools";
-            /** Server Label */
-            server_label: string;
-            /** Tools */
-            tools: components["schemas"]["McpToolInfo"][];
-            /** Error */
-            error?: string | null;
         };
         /** McpServerIn */
         McpServerIn: {
@@ -755,32 +572,6 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
-        /** MessageItem */
-        MessageItem: {
-            /**
-             * Id
-             * @example msg_abc123
-             */
-            id: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "message";
-            /**
-             * Role
-             * @default assistant
-             * @constant
-             */
-            role: "assistant";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "in_progress" | "completed";
-            /** Content */
-            content: components["schemas"]["OutputText"][];
-        };
         /** ModelIn */
         ModelIn: {
             /** Public Name */
@@ -801,38 +592,6 @@ export interface components {
              */
             enabled: boolean;
         };
-        /** ModelList */
-        ModelList: {
-            /**
-             * Object
-             * @default list
-             * @constant
-             */
-            object: "list";
-            /** Data */
-            data: components["schemas"]["ModelObject"][];
-        };
-        /** ModelObject */
-        ModelObject: {
-            /**
-             * Id
-             * @example llama-3
-             */
-            id: string;
-            /**
-             * Object
-             * @default model
-             * @constant
-             */
-            object: "model";
-            /** Created */
-            created: number;
-            /**
-             * Owned By
-             * @description Name of the backend serving the model
-             */
-            owned_by: string;
-        };
         /** ModelPatch */
         ModelPatch: {
             /** Public Name */
@@ -849,213 +608,6 @@ export interface components {
             output_price_per_mtok?: number | null;
             /** Enabled */
             enabled?: boolean | null;
-        };
-        /** OutputText */
-        OutputText: {
-            /**
-             * Type
-             * @default output_text
-             * @constant
-             */
-            type: "output_text";
-            /** Text */
-            text: string;
-            /**
-             * Annotations
-             * @default []
-             */
-            annotations: unknown[];
-        };
-        /** OutputTokensDetails */
-        OutputTokensDetails: {
-            /**
-             * Reasoning Tokens
-             * @default 0
-             */
-            reasoning_tokens: number;
-        };
-        /**
-         * ResponseObject
-         * @description A Responses API `response` object.
-         */
-        ResponseObject: {
-            /**
-             * Id
-             * @example resp_abc123
-             */
-            id: string;
-            /**
-             * Object
-             * @default response
-             * @constant
-             */
-            object: "response";
-            /** Created At */
-            created_at: number;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "completed" | "incomplete" | "failed" | "in_progress" | "cancelled";
-            /** Error */
-            error?: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Incomplete Details
-             * @description `{reason: max_output_tokens | max_tool_iterations}` when status is incomplete
-             */
-            incomplete_details?: {
-                [key: string]: unknown;
-            } | null;
-            /** Instructions */
-            instructions?: string | null;
-            /** Max Output Tokens */
-            max_output_tokens?: number | null;
-            /**
-             * Model
-             * @description Public model name as requested
-             */
-            model: string;
-            /** Output */
-            output: (components["schemas"]["MessageItem"] | components["schemas"]["FunctionCallItem"] | components["schemas"]["McpListToolsItem"] | components["schemas"]["McpCallItem"])[];
-            /**
-             * Parallel Tool Calls
-             * @default true
-             */
-            parallel_tool_calls: boolean;
-            /** Previous Response Id */
-            previous_response_id?: null;
-            /**
-             * Store
-             * @default false
-             */
-            store: boolean;
-            /** Temperature */
-            temperature?: number | null;
-            /** Top P */
-            top_p?: number | null;
-            /** Text */
-            text?: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Tool Choice
-             * @default auto
-             */
-            tool_choice: string | {
-                [key: string]: unknown;
-            };
-            /**
-             * Tools
-             * @default []
-             */
-            tools: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * Metadata
-             * @default {}
-             */
-            metadata: {
-                [key: string]: string;
-            };
-            /** User */
-            user?: string | null;
-            usage?: components["schemas"]["ResponseUsage"] | null;
-        } & {
-            [key: string]: unknown;
-        };
-        /** ResponseUsage */
-        ResponseUsage: {
-            /** Input Tokens */
-            input_tokens: number;
-            input_tokens_details: components["schemas"]["InputTokensDetails"];
-            /** Output Tokens */
-            output_tokens: number;
-            output_tokens_details: components["schemas"]["OutputTokensDetails"];
-            /** Total Tokens */
-            total_tokens: number;
-        };
-        /** ResponsesRequest */
-        ResponsesRequest: {
-            /**
-             * Model
-             * @description Public model name. Must be granted to the API key (see `GET /v1/models`)
-             */
-            model: string;
-            /**
-             * Input
-             * @description A user prompt string, or a list of input items: `message` (roles user/assistant/system/developer; content parts `input_text`, `input_image` with `image_url`), `function_call`, `function_call_output`, and earlier `mcp_call` items replayed as context
-             */
-            input?: string | {
-                [key: string]: unknown;
-            }[];
-            /**
-             * Instructions
-             * @description System prompt
-             */
-            instructions?: string | null;
-            /**
-             * Tools
-             * @description Function tools `{type: function, name, description, parameters, strict}` and/or MCP tools `{type: mcp, server_label, allowed_tools, require_approval: never}`. MCP tools are executed by the gateway; `server_label` must name an MCP server registered by an admin and granted to the key (`server_url` is ignored)
-             */
-            tools?: {
-                [key: string]: unknown;
-            }[] | null;
-            /**
-             * Tool Choice
-             * @description `auto`, `none`, `required` or a specific tool
-             */
-            tool_choice?: string | {
-                [key: string]: unknown;
-            } | null;
-            /** Parallel Tool Calls */
-            parallel_tool_calls?: boolean | null;
-            /** Temperature */
-            temperature?: number | null;
-            /** Top P */
-            top_p?: number | null;
-            /**
-             * Max Output Tokens
-             * @description Sent upstream as `max_tokens`
-             */
-            max_output_tokens?: number | null;
-            /**
-             * Stream
-             * @description Stream Responses API events over SSE
-             * @default false
-             */
-            stream: boolean;
-            /**
-             * Store
-             * @description Accepted for compatibility; responses are never stored
-             */
-            store?: boolean | null;
-            /** Metadata */
-            metadata?: {
-                [key: string]: string;
-            } | null;
-            /**
-             * Previous Response Id
-             * @description **Not supported** (400): the gateway is stateless; send the full conversation
-             */
-            previous_response_id?: string | null;
-            /**
-             * Text
-             * @description Output format: `{format: {type: text | json_object | json_schema, ...}}`
-             */
-            text?: {
-                [key: string]: unknown;
-            } | null;
-            /** User */
-            user?: string | null;
-            /** Seed */
-            seed?: number | null;
-            /** Stop */
-            stop?: string | string[] | null;
-        } & {
-            [key: string]: unknown;
         };
         /** UsageReport */
         UsageReport: {
@@ -1086,30 +638,18 @@ export interface components {
             avg_latency_ms: number;
             /** Total Tokens */
             total_tokens: number;
+            /**
+             * Cost
+             * @description USD, at the model prices in effect when each request was served.
+             */
+            cost: number;
+            /**
+             * Unpriced Tokens
+             * @description Tokens of requests whose model had no price (not included in `cost`).
+             */
+            unpriced_tokens: number;
         } & {
             [key: string]: unknown;
-        };
-        JsonRpcRequest: {
-            /** @constant */
-            jsonrpc: "2.0";
-            id?: string | number;
-            /**
-             * @example tools/list
-             * @example tools/call
-             */
-            method: string;
-            params?: Record<string, never>;
-        };
-        JsonRpcResponse: {
-            /** @constant */
-            jsonrpc?: "2.0";
-            id?: string | number;
-            result?: Record<string, never>;
-            error?: {
-                code?: number;
-                message?: string;
-                data?: unknown;
-            };
         };
     };
     responses: never;
@@ -1120,95 +660,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    create_response_v1_responses_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResponsesRequest"];
-            };
-        };
-        responses: {
-            /** @description The response object (JSON), or an SSE stream when `stream: true` */
-            200: {
-                headers: {
-                    /** @description Input tokens consumed (non-streaming only) */
-                    "x-ecg-input-tokens"?: number;
-                    /** @description Output tokens produced (non-streaming only) */
-                    "x-ecg-output-tokens"?: number;
-                    /** @description `true` if the upstream didn't report usage and the counts are estimates */
-                    "x-ecg-tokens-estimated"?: boolean;
-                    /** @description Tokens left in the key's quota (only for keys with a quota) */
-                    "x-ecg-quota-remaining"?: number;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ResponseObject"];
-                    /**
-                     * @example event: response.created
-                     *     data: {"type":"response.created","sequence_number":0,"response":{...}}
-                     *
-                     *     event: response.output_text.delta
-                     *     data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_...","output_index":0,"content_index":0,"delta":"Hel"}
-                     *
-                     *     event: response.completed
-                     *     data: {"type":"response.completed","sequence_number":9,"response":{...}}
-                     */
-                    "text/event-stream": string;
-                };
-            };
-            /** @description Invalid request (bad parameters, unsupported features, unknown MCP server) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Missing, invalid, revoked or expired key */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not found. For models, also returned when the key isn't granted the model */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Rate limit (`rate_limit_exceeded`) or token quota (`insufficient_quota`) exceeded */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Upstream inference or MCP server error */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    list_models_v1_models_get: {
+    healthz_healthz_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1223,65 +675,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ModelList"];
-                };
-            };
-            /** @description Missing, invalid, revoked or expired key */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    get_model_v1_models__model_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                model_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ModelObject"];
-                };
-            };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Missing, invalid, revoked or expired key */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not found. For models, also returned when the key isn't granted the model */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
@@ -2285,61 +1681,6 @@ export interface operations {
                 };
             };
             /** @description Missing, invalid, revoked or expired key */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    healthz_healthz_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    mcp_endpoint: {
-        parameters: {
-            query?: never;
-            header: {
-                accept: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["JsonRpcRequest"];
-            };
-        };
-        responses: {
-            /** @description JSON-RPC response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JsonRpcResponse"];
-                };
-            };
-            /** @description Missing or invalid API key */
             401: {
                 headers: {
                     [name: string]: unknown;

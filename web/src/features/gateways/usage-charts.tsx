@@ -14,9 +14,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { StatTile } from '@/components/viz/stat-tile'
-import { formatCompact, formatNumber } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { formatCompact, formatCurrency, formatNumber } from '@/lib/format'
 import type { GwUsageRow } from '@/api/gateway-types'
-import { USAGE_RANGES, type UsageRange, type UsageTotals } from './gateway-utils'
+import { isUnpriced, USAGE_RANGES, type UsageRange, type UsageTotals } from './gateway-utils'
 
 export function UsageRangeSelect({
   value,
@@ -44,8 +45,18 @@ export function UsageRangeSelect({
 export function UsageTiles({ totals, loading }: { totals: UsageTotals; loading?: boolean }) {
   const dash = loading ? '…' : undefined
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
       <StatTile label="Requests" value={dash ?? formatCompact(totals.requests)} />
+      <StatTile
+        label="Spend"
+        value={dash ?? formatCurrency(totals.cost)}
+        sub={
+          !loading &&
+          (totals.unpricedTokens > 0
+            ? `${formatCompact(totals.unpricedTokens)} tokens without a price`
+            : 'At prices when served')
+        }
+      />
       <StatTile
         label="Tokens"
         value={dash ?? formatCompact(totals.total)}
@@ -82,6 +93,8 @@ export function DailyStackedChart({
   series,
   actions,
   unit = 'tokens',
+  format = (v) => formatNumber(v, 0),
+  formatAxis = formatCompact,
 }: {
   title: string
   description?: ReactNode
@@ -89,6 +102,10 @@ export function DailyStackedChart({
   series: Series[]
   actions?: ReactNode
   unit?: string
+  /** Exact value in the tooltip and the table view. */
+  format?: (v: number) => string
+  /** Short value on the Y axis. */
+  formatAxis?: (v: number) => string
 }) {
   const [view, setView] = useState<'chart' | 'table'>('chart')
   const config = Object.fromEntries(series.map((s) => [s.key, { label: s.label, color: s.color }])) satisfies ChartConfig
@@ -142,7 +159,7 @@ export function DailyStackedChart({
                 tickLine={false}
                 axisLine={false}
                 width={48}
-                tickFormatter={(v: number) => formatCompact(v)}
+                tickFormatter={(v: number) => formatAxis(v)}
               />
               <ChartTooltip
                 cursor={{ fillOpacity: 0.3 }}
@@ -156,7 +173,7 @@ export function DailyStackedChart({
                           style={{ backgroundColor: `var(--color-${String(name)})` }}
                         />
                         <span className="text-muted-foreground flex-1">{config[String(name)]?.label}</span>
-                        <span className="font-mono tabular-nums">{formatNumber(Number(value), 0)}</span>
+                        <span className="font-mono tabular-nums">{format(Number(value))}</span>
                       </div>
                     )}
                   />
@@ -197,7 +214,7 @@ export function DailyStackedChart({
                     <TableCell className="font-mono text-xs">{d.day}</TableCell>
                     {series.map((s) => (
                       <TableCell key={s.key} className="text-right tabular-nums">
-                        {formatNumber(Number(d[s.key] ?? 0), 0)}
+                        {format(Number(d[s.key] ?? 0))}
                       </TableCell>
                     ))}
                   </TableRow>
@@ -232,6 +249,7 @@ export function UsageRankTable({
 }) {
   const totalTokens = rows.reduce((n, r) => n + r.total_tokens, 0)
   const totalRequests = rows.reduce((n, r) => n + r.requests, 0)
+  const totalCost = rows.reduce((n, r) => n + r.cost, 0)
   return (
     <Card className="gap-2 py-4">
       <CardHeader className="px-4">
@@ -245,13 +263,14 @@ export function UsageRankTable({
               <TableHead className="pl-4">{header}</TableHead>
               <TableHead className="text-right">Requests</TableHead>
               <TableHead className="text-right">Tokens</TableHead>
+              <TableHead className="text-right">Spend</TableHead>
               <TableHead className="w-32 pr-4">Share</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={4} className="text-muted-foreground h-16 text-center">
+                <TableCell colSpan={5} className="text-muted-foreground h-16 text-center">
                   {emptyText}
                 </TableCell>
               </TableRow>
@@ -267,6 +286,7 @@ export function UsageRankTable({
                 <TableCell className="text-right tabular-nums" title={formatNumber(r.total_tokens, 0)}>
                   {formatCompact(r.total_tokens)}
                 </TableCell>
+                <SpendCell row={r} />
                 <TableCell className="pr-4">
                   <div className="flex items-center gap-2">
                     <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--viz-accent-track)]">
@@ -289,6 +309,7 @@ export function UsageRankTable({
                 <TableCell className="pl-4">Total</TableCell>
                 <TableCell className="text-right tabular-nums">{formatCompact(totalRequests)}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatCompact(totalTokens)}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatCurrency(totalCost)}</TableCell>
                 <TableCell className="pr-4" />
               </TableRow>
             </TableFooter>
@@ -296,5 +317,25 @@ export function UsageRankTable({
         </Table>
       </CardContent>
     </Card>
+  )
+}
+
+/** Spend for one usage row: a dash when nothing was priced, a hint when only part was. */
+export function SpendCell({ row, className }: { row: GwUsageRow; className?: string }) {
+  const unpriced = isUnpriced(row)
+  const partial = !unpriced && row.unpriced_tokens > 0
+  return (
+    <TableCell
+      className={cn('text-right tabular-nums', className)}
+      title={
+        unpriced
+          ? 'No price set for this model'
+          : partial
+            ? `${formatNumber(row.unpriced_tokens, 0)} tokens without a price are not included`
+            : undefined
+      }
+    >
+      {unpriced ? '—' : `${formatCurrency(row.cost)}${partial ? '*' : ''}`}
+    </TableCell>
   )
 }
