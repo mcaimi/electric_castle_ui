@@ -36,8 +36,10 @@ import {
   useRuntimes,
   useUpdateInstance,
 } from '@/api/queries'
-import { isSelectable, runtimeState } from '@/features/runtimes/runtime-utils'
-import type { GpuView, InstanceView } from '@/api/types'
+import { useBackendFeatures } from '@/api/backends'
+import { isSelectable, runtimeEngine, runtimeState } from '@/features/runtimes/runtime-utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import type { GpuView, InstanceView, RuntimeEngine } from '@/api/types'
 import { formatBytes, formatRatio } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useDebounced } from '@/hooks/use-debounced'
@@ -47,6 +49,8 @@ import {
   diffPatch,
   fromSpec,
   HEALTH_FIELDS,
+  MAX_OMNI_STAGES,
+  omniStages,
   ownedFlagsIn,
   RESTART_FIELDS,
   specFormSchema,
@@ -66,6 +70,7 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
   const { data: gpus } = useGpus(backend)
   const { data: runtimes } = useRuntimes(backend)
   const profiles = runtimes ?? []
+  const features = useBackendFeatures(backend)
   const [generalError, setGeneralError] = useState<string | null>(null)
 
   const initial = useMemo(
@@ -94,6 +99,21 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
     const first = runtimes.find(isSelectable)
     if (first) form.setValue('runtime_profile', first.name)
   }, [editing, runtimes, form, formState.dirtyFields.runtime_profile])
+  // Keep the (unsubmitted) engine field in step with the selected runtime, for validation and
+  // for the omni-only controls. An unknown runtime keeps the engine the spec implies.
+  const selectedEngine = profiles.find((p) => p.name === selectedRuntime)
+  useEffect(() => {
+    if (!selectedEngine) return
+    const engine = runtimeEngine(selectedEngine)
+    if (form.getValues('engine') !== engine) {
+      form.setValue('engine', engine, { shouldValidate: formState.isSubmitted })
+    }
+  }, [selectedEngine, form, formState.isSubmitted])
+  const engine = useWatch({ control, name: 'engine' })
+  const omniStagesValue = useWatch({ control, name: 'omni_stages' })
+  const showOmni = features.omni && engine === 'vllm-omni'
+  const stages = showOmni ? omniStages({ engine, omni_stages: omniStagesValue }) : null
+  const multiStage = stages != null && stages > 1
   const cachedModels = useMemo(
     () => (runtimeModels?.items ?? []).map((m) => m.repo_id).sort((a, b) => a.localeCompare(b)),
     [runtimeModels],
@@ -190,6 +210,11 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
                             <span className="text-muted-foreground ml-2 text-xs">
                               {state === 'broken' ? 'broken' : state === 'probing' ? 'probing…' : p.version}
                             </span>
+                            {features.omni && runtimeEngine(p) === 'vllm-omni' && (
+                              <Badge variant="outline" className="ml-1 px-1.5 py-0 text-[10px] font-normal">
+                                omni{state === 'ok' && p.engine_version ? ` ${p.engine_version}` : ''}
+                              </Badge>
+                            )}
                           </SelectItem>
                         )
                       })}
@@ -198,7 +223,41 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
                 )}
               />
             </Field>
-            <Field label="Max model length" error={errors.max_model_len?.message} hint="Tokens. Blank: model default.">
+            {showOmni && (
+              <Field
+                label="Pipeline stages"
+                error={errors.omni_stages?.message}
+                hint="vLLM-Omni: stages in the model's pipeline. 1 for single-stage diffusion or TTS, e.g. 3 for Qwen3-Omni. Multi-stage models run on whole GPUs with their bundled per-stage settings."
+              >
+                <Controller
+                  control={control}
+                  name="omni_stages"
+                  render={({ field }) => (
+                    <Input
+                      name={field.name}
+                      ref={field.ref}
+                      onBlur={field.onBlur}
+                      value={field.value}
+                      inputMode="numeric"
+                      placeholder="1"
+                      onChange={(e) => {
+                        field.onChange(e.target.value)
+                        // Multi-stage pipelines can't share GPUs; move to whole GPUs as the user types.
+                        const n = Number(e.target.value.trim())
+                        if (Number.isInteger(n) && n > 1 && n <= MAX_OMNI_STAGES && form.getValues('gpu.mode') !== 'whole') {
+                          form.setValue('gpu.mode', 'whole', { shouldDirty: true })
+                        }
+                      }}
+                    />
+                  )}
+                />
+              </Field>
+            )}
+            <Field
+              label="Max model length"
+              error={errors.max_model_len?.message}
+              hint={multiStage ? 'Tokens. Applies to stage 0. Blank: model default.' : 'Tokens. Blank: model default.'}
+            >
               <Input {...register('max_model_len')} inputMode="numeric" placeholder="e.g. 8192" />
             </Field>
             <Field label="Dtype" error={errors.dtype?.message} hint="Blank: vLLM default.">
@@ -233,7 +292,21 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
                       value={field.value}
                       onValueChange={(v) => v && field.onChange(v)}
                     >
-                      <ToggleGroupItem value="fraction" className="px-4">Shared</ToggleGroupItem>
+                      {multiStage ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            {/* Disabled items swallow pointer events; the wrapper keeps the tooltip. */}
+                            <span className="inline-flex">
+                              <ToggleGroupItem value="fraction" className="px-4" disabled>
+                                Shared
+                              </ToggleGroupItem>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>Multi-stage models need whole GPUs</TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        <ToggleGroupItem value="fraction" className="px-4">Shared</ToggleGroupItem>
+                      )}
                       <ToggleGroupItem value="whole" className="px-4">Whole GPUs</ToggleGroupItem>
                     </ToggleGroup>
                   )}
@@ -429,7 +502,7 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
                   <Controller
                     control={control}
                     name="extra_args"
-                    render={({ field }) => <ArgsInput value={field.value} onChange={field.onChange} />}
+                    render={({ field }) => <ArgsInput value={field.value} onChange={field.onChange} engine={engine} />}
                   />
                 </Field>
 
@@ -460,7 +533,16 @@ export function InstanceForm({ backend, instance }: { backend: string; instance?
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     {HEALTH_FIELDS.map(([k, label]) => (
-                      <Field key={k} label={label} error={errors.health?.[k]?.message}>
+                      <Field
+                        key={k}
+                        label={label}
+                        error={errors.health?.[k]?.message}
+                        hint={
+                          k === 'startup_timeout_s' && multiStage
+                            ? "Also sets vLLM-Omni's --init-timeout. Large pipelines may need more than the default 900s."
+                            : undefined
+                        }
+                      >
                         <Input {...register(`health.${k}`)} inputMode="decimal" placeholder="default" />
                       </Field>
                     ))}
@@ -639,9 +721,17 @@ function PlacementPreview({
   )
 }
 
-function ArgsInput({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+function ArgsInput({
+  value,
+  onChange,
+  engine,
+}: {
+  value: string[]
+  onChange: (v: string[]) => void
+  engine: RuntimeEngine
+}) {
   const [draft, setDraft] = useState('')
-  const owned = new Set(ownedFlagsIn(value))
+  const owned = new Set(ownedFlagsIn(value, engine))
   const add = (raw: string) => {
     const parts = raw.split(/\s+/).filter(Boolean)
     if (parts.length) onChange([...value, ...parts])

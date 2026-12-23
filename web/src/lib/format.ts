@@ -30,6 +30,13 @@ export function formatDuration(seconds: number | null | undefined): string {
   return `${m}m ${s % 60}s`
 }
 
+/** Length of generated audio: whole seconds and up, `0 s` when none. */
+export function formatAudioSeconds(seconds: number | null | undefined): string {
+  if (seconds === 0) return '0 s'
+  if (seconds != null && seconds > 0 && seconds < 1) return '< 1 s'
+  return formatDuration(seconds)
+}
+
 /** Seconds elapsed since an ISO timestamp (null if missing or unparsable). */
 export function secondsSince(iso: string | null | undefined, now = Date.now()): number | null {
   if (!iso) return null

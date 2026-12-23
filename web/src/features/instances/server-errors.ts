@@ -19,6 +19,9 @@ export function mapServerError(error: unknown): { fields: FieldError[]; general:
   if (error.code === 'unknown_profile') {
     return { fields: [{ path: 'runtime_profile', message: error.message }], general: null }
   }
+  if (error.code === 'unsupported_by_engine') {
+    return mapEngineProblems(error)
+  }
   if (error.code === 'validation_error') {
     const raw = (error.details.errors ?? []) as { loc?: unknown[]; msg?: string }[]
     const fields: FieldError[] = []
@@ -40,4 +43,33 @@ function formPath(loc: string[]): string {
   if (loc[0] === 'extra_args') return 'extra_args'
   if (loc[0] === 'gpu' && loc.length === 1) return 'gpu.count'
   return loc.join('.')
+}
+
+// `unsupported_by_engine` problems by message prefix. Unmatched problems go to the general message.
+const ENGINE_PROBLEM_FIELDS: [prefix: string, path: string][] = [
+  ['flags set by electric_castle', 'extra_args'],
+  ['--parallel-stage-init', 'extra_args'],
+  ['omni options need', 'runtime_profile'],
+  ['multi-stage', 'omni_stages'],
+]
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+function mapEngineProblems(error: ApiError): { fields: FieldError[]; general: string | null } {
+  const problems = Array.isArray(error.details.problems)
+    ? error.details.problems.filter((p): p is string => typeof p === 'string')
+    : []
+  if (!problems.length) return { fields: [], general: error.message }
+  const byPath = new Map<string, string[]>()
+  const rest: string[] = []
+  for (const problem of problems) {
+    const path = ENGINE_PROBLEM_FIELDS.find(([prefix]) => problem.startsWith(prefix))?.[1]
+    if (path) byPath.set(path, [...(byPath.get(path) ?? []), sentence(problem)])
+    else rest.push(problem)
+  }
+  return {
+    // One message per field: setError keeps only the last one per path.
+    fields: [...byPath].map(([path, msgs]) => ({ path, message: msgs.join('; ') })),
+    general: rest.length ? rest.join('; ') : null,
+  }
 }

@@ -6,6 +6,7 @@ import type {
   InstanceSpec,
   InstanceSpecPatch,
   RestartOverride,
+  RuntimeEngine,
 } from '@/api/types'
 
 // Mirrors electric_castle's own validation so most errors show before submit.
@@ -25,6 +26,32 @@ export const MANAGER_OWNED_FLAGS = new Set([
   '--max-model-len',
   '--dtype',
 ])
+// Owned by electric_castle on vllm-omni runtimes, in addition to the vLLM set.
+export const OMNI_OWNED_FLAGS = new Set([
+  '--omni',
+  '--deploy-config',
+  '--stage-overrides',
+  '--strategy-config',
+  '--worker-backend',
+  '--ray-address',
+  '--num-gpus',
+  '--init-timeout',
+  '--log-stats',
+  '--stage-id',
+  '--headless',
+  '--omni-master-address',
+  '-oma',
+  '--omni-master-port',
+  '-omp',
+  '--omni-replica-address',
+  '-ora',
+  '--omni-dp-size-local',
+  '--forced-aligner-device',
+])
+// Starts pipeline stages concurrently; vllm-omni requires GPUs dedicated to the instance.
+export const PARALLEL_STAGE_INIT_FLAG = '--parallel-stage-init'
+export const MAX_OMNI_STAGES = 16
+
 const RESERVED_ENV_KEYS = new Set([
   'CUDA_VISIBLE_DEVICES',
   'CUDA_DEVICE_ORDER',
@@ -32,11 +59,13 @@ const RESERVED_ENV_KEYS = new Set([
   'ROCR_VISIBLE_DEVICES',
 ])
 
-export function ownedFlagsIn(args: readonly string[]): string[] {
+const flagOf = (arg: string) => arg.split('=', 1)[0]
+
+export function ownedFlagsIn(args: readonly string[], engine: RuntimeEngine = 'vllm'): string[] {
   const found = new Set<string>()
   for (const a of args) {
-    const flag = a.split('=', 1)[0]
-    if (MANAGER_OWNED_FLAGS.has(flag)) found.add(flag)
+    const flag = flagOf(a)
+    if (MANAGER_OWNED_FLAGS.has(flag) || (engine === 'vllm-omni' && OMNI_OWNED_FLAGS.has(flag))) found.add(flag)
   }
   return [...found].sort()
 }
@@ -69,6 +98,10 @@ export interface SpecFormValues {
   model: string
   served_model_name: string
   runtime_profile: string
+  /** Engine of the selected runtime. Not submitted; kept in sync by the form for validation. */
+  engine: RuntimeEngine
+  /** vllm-omni pipeline stages; blank means the server default (1). */
+  omni_stages: string
   max_model_len: string
   dtype: string
   gpu: {
@@ -95,6 +128,8 @@ export function defaultFormValues(profile = 'default'): SpecFormValues {
     model: '',
     served_model_name: '',
     runtime_profile: profile,
+    engine: 'vllm',
+    omni_stages: '',
     max_model_len: '',
     dtype: '',
     gpu: {
@@ -162,6 +197,8 @@ export const specFormSchema = z
     model: z.string().trim().min(1, 'Required').max(512),
     served_model_name: z.string().max(256),
     runtime_profile: z.string().min(1, 'Required'),
+    engine: z.enum(['vllm', 'vllm-omni']),
+    omni_stages: z.string(),
     max_model_len: z.string(),
     dtype: z.string().refine((v) => blank(v) || DTYPE_PATTERN.test(v.trim()), 'Lowercase, digits, _'),
     gpu: z.object({
@@ -203,13 +240,34 @@ export const specFormSchema = z
         message: `Pick exactly ${g.count} GPU${g.count > 1 ? 's' : ''}`,
       })
     }
-    const owned = ownedFlagsIn(v.extra_args)
+    const owned = ownedFlagsIn(v.extra_args, v.engine)
     if (owned.length) {
       ctx.addIssue({
         code: 'custom',
         path: ['extra_args'],
         message: `Set by electric_castle or by spec fields: ${owned.join(', ')}`,
       })
+    }
+    if (v.engine === 'vllm-omni') {
+      if (!blank(v.omni_stages)) {
+        const n = num(v.omni_stages)
+        if (!Number.isInteger(n) || n < 1 || n > MAX_OMNI_STAGES) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['omni_stages'],
+            message: `Must be a whole number from 1 to ${MAX_OMNI_STAGES}`,
+          })
+        } else if (n > 1 && g.mode !== 'whole') {
+          ctx.addIssue({ code: 'custom', path: ['omni_stages'], message: 'Multi-stage models need whole GPUs' })
+        }
+      }
+      if (g.mode !== 'whole' && v.extra_args.some((a) => flagOf(a) === PARALLEL_STAGE_INIT_FLAG)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['extra_args'],
+          message: `${PARALLEL_STAGE_INIT_FLAG} needs whole GPUs`,
+        })
+      }
     }
     const keys = new Set<string>()
     v.extra_env.forEach((e, i) => {
@@ -229,6 +287,11 @@ export const specFormSchema = z
 
 const optStr = (s: string) => (blank(s) ? null : s.trim())
 const optNum = (s: string) => (blank(s) ? null : num(s))
+
+/** Pipeline stages as a number, or null when blank or not a vllm-omni runtime. */
+export function omniStages(v: Pick<SpecFormValues, 'engine' | 'omni_stages'>): number | null {
+  return v.engine === 'vllm-omni' ? optNum(v.omni_stages) : null
+}
 
 export function toGpuRequest(g: SpecFormValues['gpu']): GpuRequest {
   const req: GpuRequest = { mode: g.mode, count: g.count }
@@ -257,6 +320,7 @@ function toRestart(r: SpecFormValues['restart']): RestartOverride | null {
 }
 
 export function toSpec(v: SpecFormValues): InstanceSpec {
+  const stages = omniStages(v)
   return {
     name: v.name.trim(),
     model: v.model.trim(),
@@ -269,6 +333,8 @@ export function toSpec(v: SpecFormValues): InstanceSpec {
     extra_env: Object.fromEntries(v.extra_env.map((e) => [e.key.trim(), e.value])),
     health: toHealth(v.health),
     restart: toRestart(v.restart),
+    // Only vllm-omni runtimes accept the block; switching to a vLLM runtime drops it.
+    omni: stages != null ? { stages } : null,
   }
 }
 
@@ -282,6 +348,9 @@ export function fromSpec(spec: InstanceSpec): SpecFormValues {
     name: spec.name,
     model: spec.model,
     served_model_name: spec.served_model_name ?? '',
+    // Refined from the runtime list once it loads; an `omni` block implies a vllm-omni runtime.
+    engine: spec.omni ? 'vllm-omni' : 'vllm',
+    omni_stages: str(spec.omni?.stages),
     max_model_len: str(spec.max_model_len),
     dtype: spec.dtype ?? '',
     gpu: {
@@ -323,6 +392,7 @@ const SPEC_KEYS = [
   'extra_env',
   'health',
   'restart',
+  'omni',
 ] as const satisfies readonly (keyof InstanceSpec)[]
 
 /** Only the fields that changed. A changed `gpu` is sent whole (the server replaces it). */

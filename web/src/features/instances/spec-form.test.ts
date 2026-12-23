@@ -82,6 +82,7 @@ describe('toSpec / fromSpec', () => {
       extra_env: {},
       health: null,
       restart: null,
+      omni: null,
     })
   })
 
@@ -98,8 +99,57 @@ describe('toSpec / fromSpec', () => {
       extra_env: { HF_HOME: '/m' },
       health: { startup_timeout_s: 1800 },
       restart: { policy: 'always', max_restarts: 0 },
+      omni: null,
     }
     expect(toSpec(fromSpec(spec))).toEqual(spec)
+  })
+
+  it('round-trips an omni spec', () => {
+    const spec: InstanceSpec = {
+      ...toSpec(values()),
+      runtime_profile: 'omni',
+      gpu: { mode: 'whole', count: 2 },
+      omni: { stages: 3 },
+    }
+    const v = fromSpec(spec)
+    expect(v.engine).toBe('vllm-omni')
+    expect(v.omni_stages).toBe('3')
+    expect(toSpec(v)).toEqual(spec)
+  })
+
+  it('emits omni only for vllm-omni runtimes with stages set', () => {
+    expect(toSpec(values({ engine: 'vllm-omni', omni_stages: '' })).omni).toBeNull()
+    expect(toSpec(values({ engine: 'vllm-omni', omni_stages: '1' })).omni).toEqual({ stages: 1 })
+    expect(toSpec(values({ engine: 'vllm', omni_stages: '3' })).omni).toBeNull()
+  })
+})
+
+describe('omni validation', () => {
+  const omni = (over: Partial<SpecFormValues> = {}) => values({ engine: 'vllm-omni', ...over })
+  const whole = { ...defaultFormValues().gpu, mode: 'whole' as const }
+
+  it.each(['0', '17', '1.5', 'x'])('rejects %s stages', (omni_stages) => {
+    expect(issues(omni({ omni_stages, gpu: whole }))).toContain('omni_stages')
+  })
+
+  it('needs whole GPUs for multi-stage models', () => {
+    expect(issues(omni({ omni_stages: '3' }))).toContain('omni_stages')
+    expect(issues(omni({ omni_stages: '3', gpu: whole }))).toEqual([])
+    expect(issues(omni({ omni_stages: '1' }))).toEqual([])
+  })
+
+  it('rejects omni-owned flags on vllm-omni runtimes only', () => {
+    const extra_args = ['--num-gpus=2', '-oma', 'h']
+    expect(ownedFlagsIn(extra_args, 'vllm-omni')).toEqual(['--num-gpus', '-oma'])
+    expect(ownedFlagsIn(extra_args)).toEqual([])
+    expect(issues(omni({ extra_args }))).toContain('extra_args')
+    expect(issues(values({ extra_args }))).toEqual([])
+  })
+
+  it('allows --parallel-stage-init in whole mode only', () => {
+    const extra_args = ['--parallel-stage-init']
+    expect(issues(omni({ extra_args }))).toContain('extra_args')
+    expect(issues(omni({ extra_args, gpu: whole }))).toEqual([])
   })
 })
 
@@ -121,5 +171,15 @@ describe('diffPatch', () => {
   it('sends null to clear a field', () => {
     const before = { ...base, served_model_name: 'abc' }
     expect(diffPatch(before, base)).toEqual({ served_model_name: null })
+  })
+
+  it('clears omni when moving to a vLLM runtime', () => {
+    const before = { ...base, runtime_profile: 'omni', omni: { stages: 1 } }
+    expect(diffPatch(before, base)).toEqual({ runtime_profile: 'default', omni: null })
+  })
+
+  it('leaves omni alone when unchanged', () => {
+    const before = { ...base, runtime_profile: 'omni', omni: { stages: 3 } }
+    expect(diffPatch(before, { ...before, max_model_len: 1 })).toEqual({ max_model_len: 1 })
   })
 })

@@ -1,4 +1,5 @@
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -32,13 +33,16 @@ import {
   useInstanceRuns,
 } from '@/api/queries'
 import type { InstanceStatus, InstanceView } from '@/api/types'
-import { formatBytes, formatDuration, formatNumber, formatRatio } from '@/lib/format'
+import { omniOutputs, reportsTokens } from '@/lib/instance-metrics'
+import { formatAudioSeconds, formatBytes, formatDuration, formatNumber, formatRatio } from '@/lib/format'
 import { statusStyle, TONE_CLASSES } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { InstanceActions } from './instance-actions'
 import { ExposedVia } from '@/features/gateways/exposed-via'
 import { InstanceLogs } from './instance-logs'
 import { placementSummary } from '@/lib/placement'
+import { ENGINE_LABEL } from '@/features/runtimes/runtime-utils'
+import { useRuntimeEngines } from '@/features/runtimes/use-runtime-engines'
 
 const TABS = ['overview', 'metrics', 'logs', 'runs', 'events', 'spec'] as const
 export type InstanceTab = (typeof TABS)[number]
@@ -137,6 +141,15 @@ function ReasonBanner({ status, reason }: { status: InstanceStatus; reason: stri
 
 function Overview({ inst, backend }: { inst: InstanceView; backend: string }) {
   const run = inst.last_run
+  const engines = useRuntimeEngines(backend)
+  const engine = engines.get(inst.spec.runtime_profile)
+  // The spec is shown as stored even when the backend version is unknown.
+  const omniRows: [string, ReactNode][] = [
+    ...(engines.size ? ([['Engine', engine ? ENGINE_LABEL[engine] : null]] as [string, ReactNode][]) : []),
+    ...(engine === 'vllm-omni' || inst.spec.omni
+      ? ([['Pipeline stages', inst.spec.omni?.stages ?? 1]] as [string, ReactNode][])
+      : []),
+  ]
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card>
@@ -194,6 +207,7 @@ function Overview({ inst, backend }: { inst: InstanceView; backend: string }) {
                     {inst.spec.runtime_profile}
                   </Link>,
                 ],
+                ...omniRows,
                 ['Max model len', inst.spec.max_model_len?.toLocaleString()],
                 ['Dtype', inst.spec.dtype],
               ]}
@@ -250,6 +264,7 @@ function Overview({ inst, backend }: { inst: InstanceView; backend: string }) {
 
 function Metrics({ backend, inst }: { backend: string; inst: InstanceView }) {
   const { data: m, error, isPending } = useInstanceMetrics(backend, inst.name, inst.status)
+  const engine = useRuntimeEngines(backend).get(inst.spec.runtime_profile)
   if (error) return <ErrorState error={error} />
   if (isPending || !m) return <Skeleton className="h-48 rounded-xl" />
   if (!m.pids?.length) {
@@ -257,13 +272,17 @@ function Metrics({ backend, inst }: { backend: string; inst: InstanceView }) {
   }
   const v = m.vllm
   const kv = v?.kv_cache_usage_ratio ?? null
+  const outputs = omniOutputs(v)
+  // Diffusion and TTS pipelines report no tokens; say so instead of a bare dash.
+  const noTokens = engine === 'vllm-omni' && !reportsTokens(m)
+  const NOT_REPORTED = 'Not reported by this model'
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className={cn('grid gap-4 sm:grid-cols-2', outputs ? 'xl:grid-cols-5' : 'xl:grid-cols-4')}>
         <StatTile
           label="Generation throughput"
           value={`${formatNumber(m.generation_tokens_per_s, 1)} tok/s`}
-          sub={`Prompt ${formatNumber(m.prompt_tokens_per_s, 1)} tok/s`}
+          sub={noTokens ? NOT_REPORTED : `Prompt ${formatNumber(m.prompt_tokens_per_s, 1)} tok/s`}
         />
         <StatTile
           label="Requests"
@@ -273,8 +292,19 @@ function Metrics({ backend, inst }: { backend: string; inst: InstanceView }) {
         <StatTile
           label="Mean time to first token"
           value={formatDuration(m.mean_time_to_first_token_s)}
-          sub={`End-to-end ${formatDuration(m.mean_e2e_latency_s)}`}
+          sub={
+            noTokens && m.mean_e2e_latency_s == null
+              ? NOT_REPORTED
+              : `End-to-end ${formatDuration(m.mean_e2e_latency_s)}`
+          }
         />
+        {outputs && (
+          <StatTile
+            label="Outputs"
+            value={`${formatNumber(outputs.images, 0)} images`}
+            sub={`${formatAudioSeconds(outputs.audioSeconds)} of audio`}
+          />
+        )}
         <StatTile label="KV cache" value={formatRatio(kv)}>
           <Meter value={kv} label="KV cache usage" />
         </StatTile>
@@ -310,6 +340,12 @@ function Metrics({ backend, inst }: { backend: string; inst: InstanceView }) {
                 ['Prompt tokens', formatNumber(v?.prompt_tokens_total, 0)],
                 ['Generated tokens', formatNumber(v?.generation_tokens_total, 0)],
                 ['Successful requests', formatNumber(v?.request_success_total, 0)],
+                ...(outputs
+                  ? ([
+                      ['Images generated', formatNumber(outputs.images, 0)],
+                      ['Audio generated', formatAudioSeconds(outputs.audioSeconds)],
+                    ] as [string, string][])
+                  : []),
               ]}
             />
           </CardContent>

@@ -31,6 +31,8 @@ import { seriesColorMap } from '@/lib/instance-colors'
 import { InstanceActions, useCanWrite } from './instance-actions'
 import { cn } from '@/lib/utils'
 import { placementSummary } from '@/lib/placement'
+import { Badge } from '@/components/ui/badge'
+import { useRuntimeEngines } from '@/features/runtimes/use-runtime-engines'
 
 const SERVING = new Set<InstanceStatus>(['running', 'starting', 'unhealthy'])
 
@@ -55,6 +57,7 @@ export function filterInstances(
 export function InstancesPage() {
   const { backend } = useParams({ from: '/b/$backend' })
   const { data, isPending, error } = useInstances(backend)
+  const engines = useRuntimeEngines(backend)
   const canWrite = useCanWrite(backend)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<InstanceStatus | 'all'>('all')
@@ -147,8 +150,15 @@ export function InstancesPage() {
                         {inst.name}
                       </Link>
                     </div>
-                    <div className="text-muted-foreground truncate pl-4.5 text-xs" title={inst.spec.model}>
-                      {inst.spec.model}
+                    <div className="text-muted-foreground flex items-center gap-1.5 pl-4.5 text-xs">
+                      <span className="truncate" title={inst.spec.model}>
+                        {inst.spec.model}
+                      </span>
+                      {engines.get(inst.spec.runtime_profile) === 'vllm-omni' && (
+                        <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">
+                          omni
+                        </Badge>
+                      )}
                     </div>
                   </TableCell>
                   <TableCell>

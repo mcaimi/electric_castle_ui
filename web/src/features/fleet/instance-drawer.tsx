@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 import { ArrowRight } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -17,6 +19,7 @@ import { ApiError } from '@/api/client'
 import { useInstanceEvents, useInstanceLogs } from '@/api/queries'
 import type { BackendStatus, InstanceView } from '@/api/types'
 import { placementSummary } from '@/lib/placement'
+import { useRuntimeEngines } from '@/features/runtimes/use-runtime-engines'
 
 const LOG_LINES = 10
 
@@ -39,6 +42,8 @@ export function InstanceDrawer({
 
 function DrawerBody({ backend, inst }: { backend: BackendStatus; inst: InstanceView }) {
   const run = inst.last_run
+  // Empty for backends before 1.1.0, so plain vLLM instances show no badge.
+  const omni = useRuntimeEngines(backend.id).get(inst.spec.runtime_profile) === 'vllm-omni'
   return (
     <>
       <SheetHeader className="border-b">
@@ -67,9 +72,22 @@ function DrawerBody({ backend, inst }: { backend: BackendStatus; inst: InstanceV
                   </span>
                 ) : null,
               ],
-              ['Model', inst.spec.model],
+              [
+                'Model',
+                omni ? (
+                  <span key="model" className="inline-flex flex-wrap items-center gap-1.5">
+                    {inst.spec.model}
+                    <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
+                      omni
+                    </Badge>
+                  </span>
+                ) : (
+                  inst.spec.model
+                ),
+              ],
               ['Served as', inst.spec.served_model_name],
               ['Runtime profile', inst.spec.runtime_profile],
+              ...(omni ? ([['Pipeline stages', inst.spec.omni?.stages ?? 1]] as [string, ReactNode][]) : []),
               ['Placement', placementSummary(inst)],
               [
                 'Running since',

@@ -1,4 +1,16 @@
-import { formatBytes, formatCurrency, formatDuration, formatRatio, secondsSince } from './format'
+import { formatAudioSeconds, formatBytes, formatCurrency, formatDuration, formatRatio, secondsSince } from './format'
+
+describe('formatAudioSeconds', () => {
+  it.each([
+    [null, '—'],
+    [0, '0 s'],
+    [0.4, '< 1 s'],
+    [12.5, '13 s'],
+    [95, '1m 35s'],
+  ])('%s -> %s', (input, expected) => {
+    expect(formatAudioSeconds(input)).toBe(expected)
+  })
+})
 
 describe('formatBytes', () => {
   it.each([
