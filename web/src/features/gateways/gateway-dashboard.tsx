@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState, useNow } from '@/components/common'
 import {
   endpointsQuery,
+  gatewayFeatures,
   isUsable,
   keysQuery,
   modelsQuery,
@@ -217,7 +218,11 @@ function Telemetry({ gateways }: { gateways: GatewayStatus[] }) {
         </div>
       </div>
       {failed && <ErrorState error={failed} />}
-      <UsageTiles totals={sumUsage(dayRows)} loading={loading} />
+      <UsageTiles
+        totals={sumUsage(dayRows)}
+        loading={loading}
+        media={selected.some((g) => gatewayFeatures(g).media)}
+      />
       <DailyStackedChart
         title="Tokens per day"
         description={selected.length > 1 ? 'Stacked by gateway, UTC days' : `${selected[0]?.name}, UTC days`}

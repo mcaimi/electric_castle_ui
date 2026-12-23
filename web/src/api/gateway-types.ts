@@ -28,12 +28,14 @@ export type GwMcpServerPatch = Schemas['McpServerPatch']
 export type GwMcpTool = Schemas['McpToolInfo']
 export type GwUsageRow = Schemas['UsageRow']
 export type GwUsageReport = Schemas['UsageReport']
-export type GwUsageGroup = 'key' | 'model' | 'key_model' | 'day'
+export type GwUsageGroup = 'key' | 'model' | 'key_model' | 'day' | 'endpoint'
+export type GwUsageEndpoint = 'responses' | 'images.generations' | 'images.edits' | 'audio.speech'
 
 export interface GwUsageQuery {
   group_by: GwUsageGroup
   api_key_id?: number
   model?: string
+  endpoint?: GwUsageEndpoint
   since?: string
   until?: string
 }

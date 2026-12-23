@@ -5,10 +5,11 @@ import type {
   GwEndpoint,
   GwKey,
   GwModel,
+  GwUsageEndpoint,
   GwUsageRow,
 } from '@/api/gateway-types'
 import { canon } from '@/lib/diff'
-import { formatNumber } from '@/lib/format'
+import { formatCompact, formatNumber } from '@/lib/format'
 
 // --- model capabilities ------------------------------------------------------
 
@@ -203,6 +204,31 @@ export function keysNeedingAttention(keys: GwKey[], now = Date.now()) {
 
 // --- usage ---------------------------------------------------------------------------
 
+export const USAGE_ENDPOINTS: { value: GwUsageEndpoint; label: string }[] = [
+  { value: 'responses', label: 'Responses' },
+  { value: 'images.generations', label: 'Image generations' },
+  { value: 'images.edits', label: 'Image edits' },
+  { value: 'audio.speech', label: 'Speech' },
+]
+
+export function isUsageEndpoint(v: unknown): v is GwUsageEndpoint {
+  return USAGE_ENDPOINTS.some((e) => e.value === v)
+}
+
+export function endpointLabel(v: string | null | undefined): string {
+  return USAGE_ENDPOINTS.find((e) => e.value === v)?.label ?? v ?? '(unknown)'
+}
+
+/** Spend tile sub-text: what the cost leaves out. */
+export function unpricedSummary(t: Pick<UsageTotals, 'unpricedTokens' | 'unpricedRequests'>): string {
+  const parts: string[] = []
+  if (t.unpricedTokens > 0) parts.push(`${formatCompact(t.unpricedTokens)} tokens`)
+  if (t.unpricedRequests > 0) {
+    parts.push(`${formatCompact(t.unpricedRequests)} media request${t.unpricedRequests === 1 ? '' : 's'}`)
+  }
+  return parts.length ? `${parts.join(' and ')} without a price` : 'At prices when served'
+}
+
 export interface UsageTotals {
   requests: number
   input: number
@@ -214,6 +240,12 @@ export interface UsageTotals {
   cost: number
   /** Tokens of requests whose model had no price; not reflected in `cost`. */
   unpricedTokens: number
+  /** Generated images (gateway 0.2.0; 0 on older gateways). */
+  images: number
+  /** Seconds of generated audio. */
+  audioSeconds: number
+  /** Image/speech requests whose model had no unit price; not reflected in `cost`. */
+  unpricedRequests: number
   /** Request-weighted mean across rows; null without requests. */
   avgLatencyMs: number | null
 }
@@ -227,6 +259,9 @@ export function sumUsage(rows: readonly GwUsageRow[]): UsageTotals {
   let toolCalls = 0
   let cost = 0
   let unpricedTokens = 0
+  let images = 0
+  let audioSeconds = 0
+  let unpricedRequests = 0
   let latencyWeight = 0
   for (const r of rows) {
     requests += r.requests
@@ -237,6 +272,9 @@ export function sumUsage(rows: readonly GwUsageRow[]): UsageTotals {
     toolCalls += r.tool_calls ?? 0
     cost += r.cost
     unpricedTokens += r.unpriced_tokens
+    images += r.images ?? 0
+    audioSeconds += r.audio_seconds ?? 0
+    unpricedRequests += r.unpriced_requests ?? 0
     latencyWeight += r.avg_latency_ms * r.requests
   }
   return {
@@ -248,6 +286,9 @@ export function sumUsage(rows: readonly GwUsageRow[]): UsageTotals {
     toolCalls,
     cost,
     unpricedTokens,
+    images,
+    audioSeconds,
+    unpricedRequests,
     avgLatencyMs: requests > 0 ? latencyWeight / requests : null,
   }
 }
@@ -324,8 +365,23 @@ export function rankUsage<R extends GwUsageRow>(rows: readonly R[]): (R & { shar
 }
 
 /** No token of the row was priced: its spend is unknown rather than zero. */
-export function isUnpriced(r: Pick<GwUsageRow, 'total_tokens' | 'unpriced_tokens'>): boolean {
-  return r.total_tokens > 0 && r.unpriced_tokens >= r.total_tokens
+/**
+ * Nothing in the row has a price: all its tokens are unpriced, or (media-only rows) it has
+ * unpriced image/speech requests and no cost at all.
+ */
+export function isUnpriced(
+  r: Pick<GwUsageRow, 'total_tokens' | 'unpriced_tokens' | 'cost'> & Partial<Pick<GwUsageRow, 'unpriced_requests'>>,
+): boolean {
+  if (r.total_tokens > 0) return r.unpriced_tokens >= r.total_tokens
+  return (r.unpriced_requests ?? 0) > 0 && !r.cost
+}
+
+/** What a partially priced row's cost leaves out, or null when everything is priced. */
+export function unpricedNote(r: Pick<GwUsageRow, 'unpriced_tokens'> & Partial<Pick<GwUsageRow, 'unpriced_requests'>>): string | null {
+  const parts: string[] = []
+  if (r.unpriced_tokens > 0) parts.push(`${formatNumber(r.unpriced_tokens, 0)} tokens`)
+  if ((r.unpriced_requests ?? 0) > 0) parts.push(`${formatNumber(r.unpriced_requests, 0)} media requests`)
+  return parts.length ? `${parts.join(' and ')} without a price are not included` : null
 }
 
 /** CSV with a header row; values containing separators or quotes are quoted. */
@@ -376,8 +432,67 @@ export function parseOptionalNumber(text: string, integer = false): number | nul
 
 export type SnippetLang = 'curl' | 'python' | 'javascript'
 
-/** Minimal Responses API calls against a gateway; the key stays a placeholder. */
-export function quickStartSnippets(baseUrl: string, model: string): Record<SnippetLang, string> {
+/**
+ * Minimal calls against a gateway for one capability (Responses, Images or Speech); the key
+ * stays a placeholder.
+ */
+export function quickStartSnippets(
+  baseUrl: string,
+  model: string,
+  capability: GwCapability = 'chat',
+): Record<SnippetLang, string> {
+  if (capability === 'image') {
+    return {
+      curl: `curl ${baseUrl}/images/generations \\
+  -H "Authorization: Bearer $ECG_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "${model}", "prompt": "A castle at dusk", "size": "1024x1024"}' \\
+  | jq -r '.data[0].b64_json' | base64 --decode > image.png`,
+      python: `import base64
+from openai import OpenAI
+
+client = OpenAI(base_url="${baseUrl}", api_key="ecg_...")
+result = client.images.generate(model="${model}", prompt="A castle at dusk", size="1024x1024")
+with open("image.png", "wb") as f:
+    f.write(base64.b64decode(result.data[0].b64_json))`,
+      javascript: `import fs from "node:fs";
+import OpenAI from "openai";
+
+const client = new OpenAI({ baseURL: "${baseUrl}", apiKey: "ecg_..." });
+const result = await client.images.generate({ model: "${model}", prompt: "A castle at dusk", size: "1024x1024" });
+fs.writeFileSync("image.png", Buffer.from(result.data[0].b64_json, "base64"));`,
+    }
+  }
+  if (capability === 'speech') {
+    return {
+      curl: `curl ${baseUrl}/audio/speech \\
+  -H "Authorization: Bearer $ECG_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "${model}", "input": "Hello!", "response_format": "wav"}' \\
+  --output speech.wav`,
+      python: `from openai import OpenAI
+
+client = OpenAI(base_url="${baseUrl}", api_key="ecg_...")
+with client.audio.speech.with_streaming_response.create(
+    model="${model}",
+    voice="default",  # voice names depend on the model
+    input="Hello!",
+    response_format="wav",
+) as response:
+    response.stream_to_file("speech.wav")`,
+      javascript: `import fs from "node:fs";
+import OpenAI from "openai";
+
+const client = new OpenAI({ baseURL: "${baseUrl}", apiKey: "ecg_..." });
+const response = await client.audio.speech.create({
+  model: "${model}",
+  voice: "default", // voice names depend on the model
+  input: "Hello!",
+  response_format: "wav",
+});
+fs.writeFileSync("speech.wav", Buffer.from(await response.arrayBuffer()));`,
+    }
+  }
   return {
     curl: `curl ${baseUrl}/responses \\
   -H "Authorization: Bearer $ECG_API_KEY" \\

@@ -15,9 +15,9 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { StatTile } from '@/components/viz/stat-tile'
 import { cn } from '@/lib/utils'
-import { formatCompact, formatCurrency, formatNumber } from '@/lib/format'
+import { formatAudioSeconds, formatCompact, formatCurrency, formatNumber } from '@/lib/format'
 import type { GwUsageRow } from '@/api/gateway-types'
-import { isUnpriced, USAGE_RANGES, type UsageRange, type UsageTotals } from './gateway-utils'
+import { isUnpriced, unpricedNote, unpricedSummary, USAGE_RANGES, type UsageRange, type UsageTotals } from './gateway-utils'
 
 export function UsageRangeSelect({
   value,
@@ -42,21 +42,21 @@ export function UsageRangeSelect({
   )
 }
 
-export function UsageTiles({ totals, loading }: { totals: UsageTotals; loading?: boolean }) {
+export function UsageTiles({
+  totals,
+  loading,
+  media = false,
+}: {
+  totals: UsageTotals
+  loading?: boolean
+  /** Show image and audio tiles (gateway 0.2.0). */
+  media?: boolean
+}) {
   const dash = loading ? '…' : undefined
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+    <div className={cn('grid grid-cols-2 gap-4', media ? 'lg:grid-cols-4 2xl:grid-cols-7' : 'lg:grid-cols-5')}>
       <StatTile label="Requests" value={dash ?? formatCompact(totals.requests)} />
-      <StatTile
-        label="Spend"
-        value={dash ?? formatCurrency(totals.cost)}
-        sub={
-          !loading &&
-          (totals.unpricedTokens > 0
-            ? `${formatCompact(totals.unpricedTokens)} tokens without a price`
-            : 'At prices when served')
-        }
-      />
+      <StatTile label="Spend" value={dash ?? formatCurrency(totals.cost)} sub={!loading && unpricedSummary(totals)} />
       <StatTile
         label="Tokens"
         value={dash ?? formatCompact(totals.total)}
@@ -65,6 +65,8 @@ export function UsageTiles({ totals, loading }: { totals: UsageTotals; loading?:
           `${formatCompact(totals.input)} in · ${formatCompact(totals.output)} out · ${formatCompact(totals.cached)} cached`
         }
       />
+      {media && <StatTile label="Images" value={dash ?? formatCompact(totals.images)} sub={!loading && 'Generated and edited'} />}
+      {media && <StatTile label="Audio" value={dash ?? formatAudioSeconds(totals.audioSeconds)} sub={!loading && 'Generated speech'} />}
       <StatTile label="Tool calls" value={dash ?? formatCompact(totals.toolCalls)} />
       <StatTile
         label="Avg latency"
@@ -323,17 +325,12 @@ export function UsageRankTable({
 /** Spend for one usage row: a dash when nothing was priced, a hint when only part was. */
 export function SpendCell({ row, className }: { row: GwUsageRow; className?: string }) {
   const unpriced = isUnpriced(row)
-  const partial = !unpriced && row.unpriced_tokens > 0
+  const note = unpriced ? null : unpricedNote(row)
+  const partial = note != null
   return (
     <TableCell
       className={cn('text-right tabular-nums', className)}
-      title={
-        unpriced
-          ? 'No price set for this model'
-          : partial
-            ? `${formatNumber(row.unpriced_tokens, 0)} tokens without a price are not included`
-            : undefined
-      }
+      title={unpriced ? 'No price set for this model' : (note ?? undefined)}
     >
       {unpriced ? '—' : `${formatCurrency(row.cost)}${partial ? '*' : ''}`}
     </TableCell>

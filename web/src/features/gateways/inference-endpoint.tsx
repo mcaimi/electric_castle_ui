@@ -5,9 +5,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CopyButton, Mono } from '@/components/common'
-import type { GatewayStatus, GwModel } from '@/api/gateway-types'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { gatewayFeatures } from '@/api/gateways'
+import type { GatewayStatus, GwCapability, GwModel } from '@/api/gateway-types'
 import { cn } from '@/lib/utils'
-import { inferenceUrl, quickStartSnippets, type SnippetLang } from './gateway-utils'
+import {
+  CAPABILITIES,
+  CAPABILITY_LABEL,
+  inferenceUrl,
+  modelCapabilities,
+  quickStartSnippets,
+  type SnippetLang,
+} from './gateway-utils'
 
 /** Where clients point their OpenAI SDK, with a copy button; a hint when not configured. */
 export function InferenceEndpoint({ gateway, compact = false }: { gateway: GatewayStatus | undefined; compact?: boolean }) {
@@ -41,10 +50,17 @@ const LANGS: { value: SnippetLang; label: string }[] = [
 /** Copy-ready client snippets; collapsed by default. Hidden when the endpoint is not configured. */
 export function QuickStart({ gateway, models }: { gateway: GatewayStatus; models: GwModel[] | undefined }) {
   const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState<GwCapability>('chat')
   const url = inferenceUrl(gateway)
   if (!url) return null
-  const model = models?.find((m) => m.enabled)?.public_name ?? '<model>'
-  const snippets = quickStartSnippets(url, model)
+  const media = gatewayFeatures(gateway).media
+  const enabled = (models ?? []).filter((m) => m.enabled)
+  // Offer the capabilities some enabled model has; chat when nothing is published yet.
+  const offered = media ? CAPABILITIES.filter((c) => enabled.some((m) => modelCapabilities(m).includes(c))) : []
+  const capability: GwCapability = offered.includes(picked) ? picked : (offered[0] ?? 'chat')
+  const model =
+    enabled.find((m) => !media || modelCapabilities(m).includes(capability))?.public_name ?? '<model>'
+  const snippets = quickStartSnippets(url, model, capability)
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -54,13 +70,33 @@ export function QuickStart({ gateway, models }: { gateway: GatewayStatus; models
             <Terminal className="text-muted-foreground size-4" />
             <CardHeader className="flex-1 gap-0.5 px-0">
               <CardTitle>Quick start</CardTitle>
-              <CardDescription>Call the gateway with an OpenAI-compatible client (Responses API)</CardDescription>
+              <CardDescription>
+                {media
+                  ? 'Call the gateway with an OpenAI-compatible client (Responses, Images, Speech)'
+                  : 'Call the gateway with an OpenAI-compatible client (Responses API)'}
+              </CardDescription>
             </CardHeader>
             <ChevronRight className={cn('text-muted-foreground size-4 transition-transform', open && 'rotate-90')} />
           </button>
         </CollapsibleTrigger>
         <CollapsibleContent>
           <CardContent className="space-y-3 px-4 pb-4">
+            {offered.length > 1 && (
+              <ToggleGroup
+                type="single"
+                size="sm"
+                variant="outline"
+                value={capability}
+                onValueChange={(v) => v && setPicked(v as GwCapability)}
+                aria-label="Capability"
+              >
+                {offered.map((c) => (
+                  <ToggleGroupItem key={c} value={c} className="px-3">
+                    {CAPABILITY_LABEL[c]}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            )}
             <Tabs defaultValue="curl">
               <TabsList>
                 {LANGS.map((l) => (

@@ -6,8 +6,12 @@ import {
   daysBetween,
   defaultCapabilities,
   defaultEndpointName,
+  endpointLabel,
+  isUsageEndpoint,
   modelCapabilities,
   unitPriceLabel,
+  unpricedNote,
+  unpricedSummary,
   diffFields,
   exposableInstances,
   gatewayColor,
@@ -20,6 +24,7 @@ import {
   normalizeEndpoint,
   parseHeaders,
   parseOptionalNumber,
+  quickStartSnippets,
   rangeSince,
   isUnpriced,
   rankUsage,
@@ -210,6 +215,45 @@ describe('usage', () => {
     expect(isUnpriced(row({ total_tokens: 0 }))).toBe(false)
   })
 
+  it('sums images, audio and unpriced media requests', () => {
+    const t = sumUsage([
+      row({ total_tokens: 0, images: 3, unpriced_requests: 1 }),
+      row({ total_tokens: 0, audio_seconds: 12.5 }),
+    ])
+    expect(t.images).toBe(3)
+    expect(t.audioSeconds).toBe(12.5)
+    expect(t.unpricedRequests).toBe(1)
+  })
+
+  it('treats media fields missing on older gateways as zero', () => {
+    const old = row()
+    delete (old as Partial<GwUsageRow>).images
+    delete (old as Partial<GwUsageRow>).audio_seconds
+    delete (old as Partial<GwUsageRow>).unpriced_requests
+    expect(sumUsage([old])).toMatchObject({ images: 0, audioSeconds: 0, unpricedRequests: 0 })
+  })
+
+  it('flags media-only rows without a unit price', () => {
+    expect(isUnpriced(row({ total_tokens: 0, unpriced_tokens: 0, images: 2, unpriced_requests: 2 }))).toBe(true)
+    expect(isUnpriced(row({ total_tokens: 0, images: 2, unpriced_requests: 1, cost: 0.04 }))).toBe(false)
+  })
+
+  it('describes what the cost leaves out', () => {
+    expect(unpricedSummary({ unpricedTokens: 0, unpricedRequests: 0 })).toBe('At prices when served')
+    expect(unpricedSummary({ unpricedTokens: 1500, unpricedRequests: 1 })).toBe(
+      '1.5K tokens and 1 media request without a price',
+    )
+    expect(unpricedNote(row())).toBeNull()
+    expect(unpricedNote(row({ unpriced_requests: 2 }))).toBe('2 media requests without a price are not included')
+  })
+
+  it('labels usage endpoints', () => {
+    expect(endpointLabel('audio.speech')).toBe('Speech')
+    expect(endpointLabel('future.thing')).toBe('future.thing')
+    expect(isUsageEndpoint('images.edits')).toBe(true)
+    expect(isUsageEndpoint('nope')).toBe(false)
+  })
+
   it('treats null token counts as zero', () => {
     expect(sumUsage([row({ input_tokens: null, cached_tokens: null })]).input).toBe(0)
   })
@@ -292,5 +336,31 @@ describe('capabilities', () => {
     expect(unitPriceLabel({ price_per_image: 0.04, price_per_audio_second: 0.0002 })).toBe(
       '$0.04/image · $0.0002/audio s',
     )
+  })
+})
+
+describe('quickStartSnippets', () => {
+  const url = 'https://gw.example.com/v1'
+
+  it('calls the Responses API for chat', () => {
+    const s = quickStartSnippets(url, 'llama')
+    expect(s.curl).toContain(`${url}/responses`)
+    expect(s.python).toContain('client.responses.create(model="llama"')
+  })
+
+  it('generates images as base64', () => {
+    const s = quickStartSnippets(url, 'z-image', 'image')
+    expect(s.curl).toContain(`${url}/images/generations`)
+    expect(s.curl).toContain('"model": "z-image"')
+    expect(s.python).toContain('client.images.generate(model="z-image"')
+    expect(s.javascript).toContain('b64_json')
+  })
+
+  it('writes speech to a file', () => {
+    const s = quickStartSnippets(url, 'tts', 'speech')
+    expect(s.curl).toContain(`${url}/audio/speech`)
+    expect(s.curl).toContain('--output speech.wav')
+    expect(s.python).toContain('stream_to_file("speech.wav")')
+    expect(s.javascript).toContain('client.audio.speech.create')
   })
 })

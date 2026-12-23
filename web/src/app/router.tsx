@@ -10,6 +10,8 @@ import { BackendLayout } from '@/app/backend-layout'
 import { GatewayLayout } from '@/app/gateway-layout'
 import { NotFound } from '@/components/not-found'
 import { FleetPage } from '@/features/fleet/fleet-page'
+import type { GwUsageEndpoint } from '@/api/gateway-types'
+import { isUsageEndpoint } from '@/features/gateways/gateway-utils'
 
 // Feature pages load on demand so the first paint only ships the shell.
 const dashboard = () => import('@/features/dashboard/dashboard-page')
@@ -151,9 +153,12 @@ const gwUsageRoute = createRoute({
   getParentRoute: () => gatewayRoute,
   path: '/usage',
   component: lazyRouteComponent(gwUsage, 'GatewayUsagePage'),
-  validateSearch: (search: Record<string, unknown>): { key?: number; model?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { key?: number; model?: string; endpoint?: GwUsageEndpoint } => ({
     key: typeof search.key === 'number' ? search.key : undefined,
     model: typeof search.model === 'string' ? search.model : undefined,
+    endpoint: isUsageEndpoint(search.endpoint) ? search.endpoint : undefined,
   }),
 })
 
