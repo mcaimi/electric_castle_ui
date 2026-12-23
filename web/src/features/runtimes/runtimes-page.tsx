@@ -21,7 +21,7 @@ import { NotFound } from '@/components/not-found'
 import { PageHeader } from '@/components/page-header'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError } from '@/api/client'
-import { hasScope, useBackend } from '@/api/backends'
+import { hasScope, useBackend, useBackendFeatures } from '@/api/backends'
 import {
   useInstances,
   useRescanRuntime,
@@ -35,11 +35,14 @@ import type { RuntimeSummary } from '@/api/types'
 import { formatBytes } from '@/lib/format'
 import { TONE_CLASSES } from '@/lib/status'
 import { cn } from '@/lib/utils'
+import { EngineBadge } from './engine-badge'
 import { EnvTable } from './runtime-env'
 import {
   filterSortModels,
   instancesByRuntime,
+  runtimeEngine,
   runtimeState,
+  runtimeVersionLabel,
   totalSize,
   type ModelSort,
 } from './runtime-utils'
@@ -80,12 +83,35 @@ export function RuntimeStateBadge({ runtime }: { runtime: Pick<RuntimeSummary, '
   )
 }
 
-function RescanButton({ label, pending, onClick }: { label: string; pending: boolean; onClick: () => void }) {
-  return (
+const SLOW_PROBE_HINT = 'vLLM-Omni runtimes run two checks and can take a few minutes to probe.'
+
+function RescanButton({
+  label,
+  pending,
+  onClick,
+  slow = false,
+}: {
+  label: string
+  pending: boolean
+  onClick: () => void
+  /** Show a hint that the probe can take minutes (vllm-omni runtimes). */
+  slow?: boolean
+}) {
+  const button = (
     <Button type="button" variant="outline" size="sm" onClick={onClick} disabled={pending}>
       <RefreshCw className={cn('size-4', pending && 'animate-spin')} />
       {label}
     </Button>
+  )
+  if (!slow) return button
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {/* A disabled button fires no pointer events; the wrapper keeps the tooltip working. */}
+        <span className="inline-flex">{button}</span>
+      </TooltipTrigger>
+      <TooltipContent>{SLOW_PROBE_HINT}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -93,9 +119,12 @@ export function RuntimesPage() {
   const { backend } = useParams({ from: '/b/$backend' })
   const { data: runtimes, isPending, error } = useRuntimes(backend)
   const isAdmin = hasScope(useBackend(backend), 'admin')
+  const { omni } = useBackendFeatures(backend)
   const rescan = useRescanRuntimes(backend)
   const { data: instances } = useInstances(backend)
   const usage = useMemo(() => instancesByRuntime(instances), [instances])
+  const anyOmni = omni && (runtimes ?? []).some((r) => runtimeEngine(r) === 'vllm-omni')
+  const columns = omni ? 7 : 6
 
   return (
     <>
@@ -108,6 +137,7 @@ export function RuntimesPage() {
               label="Re-probe All Runtimes"
               pending={rescan.isPending}
               onClick={() => rescan.mutate()}
+              slow={anyOmni}
             />
           )
         }
@@ -120,6 +150,7 @@ export function RuntimesPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
+                {omni && <TableHead>Engine</TableHead>}
                 <TableHead>Version</TableHead>
                 <TableHead>Executable</TableHead>
                 <TableHead>State</TableHead>
@@ -130,7 +161,7 @@ export function RuntimesPage() {
             <TableBody>
               {runtimes.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
+                  <TableCell colSpan={columns} className="text-muted-foreground py-8 text-center">
                     No runtimes configured.
                   </TableCell>
                 </TableRow>
@@ -146,7 +177,12 @@ export function RuntimesPage() {
                       {r.name}
                     </Link>
                   </TableCell>
-                  <TableCell className="tabular-nums">{r.version ?? '—'}</TableCell>
+                  {omni && (
+                    <TableCell>
+                      <EngineBadge engine={runtimeEngine(r)} />
+                    </TableCell>
+                  )}
+                  <TableCell className="tabular-nums">{omni ? runtimeVersionLabel(r) : (r.version ?? '—')}</TableCell>
                   <TableCell>
                     <span className="inline-flex items-center gap-1">
                       <Mono className="break-all">{r.vllm_executable}</Mono>
@@ -179,6 +215,7 @@ export function RuntimeDetailPage() {
   const { data: rt, isPending, error } = useRuntime(backend, name)
   const status = useBackend(backend)
   const isAdmin = hasScope(status, 'admin')
+  const { omni } = useBackendFeatures(backend)
   const rescan = useRescanRuntime(backend, name)
   const { data: instances } = useInstances(backend)
   const using = useMemo(() => instancesByRuntime(instances).get(name) ?? [], [instances, name])
@@ -197,12 +234,18 @@ export function RuntimeDetailPage() {
   }
   if (error) return <ErrorState error={error} />
   if (isPending || !rt) return <Skeleton className="h-96 rounded-xl" />
+  const isOmni = omni && runtimeEngine(rt) === 'vllm-omni'
+  const description = isOmni
+    ? `vLLM-Omni ${rt.engine_version ?? '—'} (vLLM ${rt.version ?? '—'})`
+    : rt.version
+      ? `vLLM ${rt.version}`
+      : undefined
 
   return (
     <>
       <PageHeader
         title={`Runtime · ${rt.name}`}
-        description={rt.version ? `vLLM ${rt.version}` : undefined}
+        description={description}
         actions={
           <>
             <RuntimeStateBadge runtime={rt} />
@@ -211,6 +254,7 @@ export function RuntimeDetailPage() {
                 label="Re-probe runtime"
                 pending={rescan.isPending}
                 onClick={() => rescan.mutate()}
+                slow={isOmni}
               />
             )}
           </>
@@ -224,7 +268,9 @@ export function RuntimeDetailPage() {
           <CardContent>
             <KeyValues
               items={[
-                ['Version', rt.version],
+                ...(omni ? ([['Engine', <EngineBadge key="engine" engine={runtimeEngine(rt)} />]] as [string, ReactNode][]) : []),
+                [isOmni ? 'vLLM version' : 'Version', rt.version],
+                ...(isOmni ? ([['vLLM-Omni version', rt.engine_version]] as [string, ReactNode][]) : []),
                 [
                   'Executable',
                   <span className="inline-flex items-center gap-1">

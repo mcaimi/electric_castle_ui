@@ -339,7 +339,7 @@ export interface paths {
         put?: never;
         /**
          * Re-validate all runtimes
-         * @description Run `vllm --version` again in the profile's environment and return the fresh result, e.g. after installing or upgrading vLLM. Waits for the probe to finish. Records a `runtime.rescanned` event per profile. Profiles themselves come from the configuration loaded at startup and are not reloaded.
+         * @description Run `vllm --version` again in the profile's environment (and, for `vllm-omni` runtimes, check that `vllm_omni` imports and matches vLLM's major.minor version) and return the fresh result, e.g. after installing or upgrading vLLM. Waits for the probe to finish. Records a `runtime.rescanned` event per profile. Profiles themselves come from the configuration loaded at startup and are not reloaded.
          */
         post: operations["runtimes_rescan_all"];
         delete?: never;
@@ -359,7 +359,7 @@ export interface paths {
         put?: never;
         /**
          * Re-validate a runtime
-         * @description Run `vllm --version` again in the profile's environment and return the fresh result, e.g. after installing or upgrading vLLM. Waits for the probe to finish. Records a `runtime.rescanned` event per profile. Profiles themselves come from the configuration loaded at startup and are not reloaded.
+         * @description Run `vllm --version` again in the profile's environment (and, for `vllm-omni` runtimes, check that `vllm_omni` imports and matches vLLM's major.minor version) and return the fresh result, e.g. after installing or upgrading vLLM. Waits for the probe to finish. Records a `runtime.rescanned` event per profile. Profiles themselves come from the configuration loaded at startup and are not reloaded.
          */
         post: operations["runtimes_rescan"];
         delete?: never;
@@ -954,7 +954,8 @@ export interface components {
          * InstanceSpec
          * @description A vLLM instance. Tensor parallel size equals ``gpu.count``.
          *
-         *     ``health`` and ``restart`` override the server-wide defaults field by field.
+         *     ``health`` and ``restart`` override the server-wide defaults field by field. ``omni`` applies
+         *     to ``vllm-omni`` runtime profiles only.
          */
         InstanceSpec: {
             /**
@@ -984,6 +985,7 @@ export interface components {
             };
             health?: components["schemas"]["HealthOverride"] | null;
             restart?: components["schemas"]["RestartOverride"] | null;
+            omni?: components["schemas"]["OmniOptions"] | null;
         };
         /**
          * InstanceSpecPatch
@@ -1011,6 +1013,7 @@ export interface components {
             } | null;
             health?: components["schemas"]["HealthOverride"] | null;
             restart?: components["schemas"]["RestartOverride"] | null;
+            omni?: components["schemas"]["OmniOptions"] | null;
         };
         /**
          * InstanceStatus
@@ -1138,6 +1141,21 @@ export interface components {
              */
             last_seen: string;
         };
+        /**
+         * OmniOptions
+         * @description vLLM-Omni settings; valid only with a ``vllm-omni`` runtime profile.
+         *
+         *     ``stages`` is the number of stages in the model's pipeline (1 for single-stage diffusion or
+         *     TTS models). Multi-stage pipelines keep their bundled per-stage memory settings, so they run
+         *     on dedicated GPUs (``gpu.mode = "whole"``).
+         */
+        OmniOptions: {
+            /**
+             * Stages
+             * @default 1
+             */
+            stages: number;
+        };
         /** PlacementView */
         PlacementView: {
             /** Gpus */
@@ -1244,15 +1262,28 @@ export interface components {
         RuntimeDetail: {
             /** Name */
             name: string;
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "vllm" | "vllm-omni";
             /** Vllm Executable */
             vllm_executable: string;
             /**
              * Checked
-             * @description False while `vllm --version` is still running.
+             * @description False while the runtime probe is still running.
              */
             checked: boolean;
-            /** Version */
+            /**
+             * Version
+             * @description vLLM version.
+             */
             version: string | null;
+            /**
+             * Engine Version
+             * @description vllm-omni version for `vllm-omni` runtimes; null otherwise.
+             */
+            engine_version: string | null;
             /** Error */
             error: string | null;
             /**
@@ -1299,15 +1330,28 @@ export interface components {
         RuntimeSummary: {
             /** Name */
             name: string;
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "vllm" | "vllm-omni";
             /** Vllm Executable */
             vllm_executable: string;
             /**
              * Checked
-             * @description False while `vllm --version` is still running.
+             * @description False while the runtime probe is still running.
              */
             checked: boolean;
-            /** Version */
+            /**
+             * Version
+             * @description vLLM version.
+             */
             version: string | null;
+            /**
+             * Engine Version
+             * @description vllm-omni version for `vllm-omni` runtimes; null otherwise.
+             */
+            engine_version: string | null;
             /** Error */
             error: string | null;
         };
@@ -1342,6 +1386,8 @@ export interface components {
         /**
          * VllmStats
          * @description Values scraped from an instance's own ``/metrics``. Absent metrics are ``None``.
+         *
+         *     ``images_generated_total`` and ``audio_seconds_total`` are reported by vLLM-Omni only.
          */
         VllmStats: {
             /** Requests Running */
@@ -1364,6 +1410,13 @@ export interface components {
             e2e_request_latency_seconds_sum?: number | null;
             /** E2E Request Latency Seconds Count */
             e2e_request_latency_seconds_count?: number | null;
+            /** Images Generated Total */
+            images_generated_total?: number | null;
+            /**
+             * Audio Seconds Total
+             * @description Length of all generated audio, in seconds.
+             */
+            audio_seconds_total?: number | null;
         };
     };
     responses: never;

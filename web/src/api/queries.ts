@@ -92,11 +92,12 @@ function runtimesPollMs(items: { checked: boolean }[] | undefined): number {
   return items?.some((r) => !r.checked) ? POLL.live : POLL.settled
 }
 
-export function useRuntimes(backend: string) {
+export function useRuntimes(backend: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.runtimes(backend),
     queryFn: () => unwrap(backendClient(backend).GET('/api/v1/runtimes')).then((r) => r.items),
     refetchInterval: (q) => runtimesPollMs(q.state.data),
+    enabled,
   })
 }
 

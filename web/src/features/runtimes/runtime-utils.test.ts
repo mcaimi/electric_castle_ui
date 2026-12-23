@@ -1,5 +1,28 @@
 import type { CachedModel, InstanceView } from '@/api/types'
-import { filterSortModels, instancesByRuntime, isSelectable, runtimeState, totalSize } from './runtime-utils'
+import type { RuntimeSummary } from '@/api/types'
+import {
+  enginesByRuntime,
+  filterSortModels,
+  instancesByRuntime,
+  isSelectable,
+  runtimeEngine,
+  runtimeState,
+  totalSize,
+} from './runtime-utils'
+
+describe('runtimeEngine', () => {
+  it('defaults to vllm when the backend does not report an engine', () => {
+    expect(runtimeEngine({})).toBe('vllm')
+    expect(runtimeEngine(undefined)).toBe('vllm')
+    expect(runtimeEngine({ engine: 'vllm-omni' })).toBe('vllm-omni')
+  })
+  it('maps runtime names to engines', () => {
+    const rts = [{ name: 'a', engine: 'vllm-omni' }, { name: 'b' }] as RuntimeSummary[]
+    const m = enginesByRuntime(rts)
+    expect(m.get('a')).toBe('vllm-omni')
+    expect(m.get('b')).toBe('vllm')
+  })
+})
 
 const model = (repo_id: string, size_bytes: number, last_modified: string): CachedModel => ({
   repo_id,

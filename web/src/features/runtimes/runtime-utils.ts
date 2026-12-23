@@ -1,4 +1,22 @@
-import type { CachedModel, InstanceView, RuntimeSummary } from '@/api/types'
+import type { CachedModel, InstanceView, RuntimeEngine, RuntimeSummary } from '@/api/types'
+
+/** The runtime's engine; backends before 1.1.0 don't report one and only run vLLM. */
+export function runtimeEngine(r: Partial<Pick<RuntimeSummary, 'engine'>> | undefined): RuntimeEngine {
+  return r?.engine ?? 'vllm'
+}
+
+/** `0.11.0`, or `0.11.0 · omni 0.11.0` for vllm-omni runtimes. */
+export function runtimeVersionLabel(r: Pick<RuntimeSummary, 'version'> & Partial<Pick<RuntimeSummary, 'engine' | 'engine_version'>>): string {
+  const base = r.version ?? '—'
+  return runtimeEngine(r) === 'vllm-omni' && r.engine_version ? `${base} · omni ${r.engine_version}` : base
+}
+
+export const ENGINE_LABEL: Record<RuntimeEngine, string> = { vllm: 'vLLM', 'vllm-omni': 'vLLM-Omni' }
+
+/** Engine of each runtime by name, for views that only have `spec.runtime_profile`. */
+export function enginesByRuntime(runtimes: RuntimeSummary[] | undefined): Map<string, RuntimeEngine> {
+  return new Map((runtimes ?? []).map((r) => [r.name, runtimeEngine(r)]))
+}
 
 export type RuntimeState = 'probing' | 'broken' | 'ok'
 

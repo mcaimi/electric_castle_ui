@@ -19,6 +19,8 @@ const ok = (data: unknown) => Promise.resolve({ data, response: new Response(nul
 
 const summary = (name: string, extra: Partial<RuntimeSummary> = {}): RuntimeSummary => ({
   name,
+  engine: 'vllm',
+  engine_version: null,
   vllm_executable: `/opt/${name}/bin/vllm`,
   checked: true,
   version: '0.1.0',
