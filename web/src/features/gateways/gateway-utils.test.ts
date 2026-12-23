@@ -4,7 +4,10 @@ import type { BackendStatus, InstanceView } from '@/api/types'
 import {
   dailySeries,
   daysBetween,
+  defaultCapabilities,
   defaultEndpointName,
+  modelCapabilities,
+  unitPriceLabel,
   diffFields,
   exposableInstances,
   gatewayColor,
@@ -37,6 +40,9 @@ const row = (over: Partial<GwUsageRow> = {}): GwUsageRow => ({
   total_tokens: 15,
   cost: 0,
   unpriced_tokens: 0,
+  images: 0,
+  audio_seconds: 0,
+  unpriced_requests: 0,
   ...over,
 })
 
@@ -266,5 +272,25 @@ describe('forms', () => {
     expect(parseOptionalNumber('2.5', true)).toBe(2)
     expect(parseOptionalNumber('-1')).toBeUndefined()
     expect(parseOptionalNumber('abc')).toBeUndefined()
+  })
+})
+
+describe('capabilities', () => {
+  it('defaults to chat for models from older gateways and sorts canonically', () => {
+    expect(modelCapabilities({})).toEqual(['chat'])
+    expect(modelCapabilities({ capabilities: [] })).toEqual(['chat'])
+    expect(modelCapabilities({ capabilities: ['speech', 'chat'] })).toEqual(['chat', 'speech'])
+  })
+
+  it('preselects chat for vLLM instances and nothing for vllm-omni', () => {
+    expect(defaultCapabilities('vllm')).toEqual(['chat'])
+    expect(defaultCapabilities('vllm-omni')).toEqual([])
+  })
+
+  it('formats unit prices', () => {
+    expect(unitPriceLabel({ price_per_image: null, price_per_audio_second: null })).toBeNull()
+    expect(unitPriceLabel({ price_per_image: 0.04, price_per_audio_second: 0.0002 })).toBe(
+      '$0.04/image · $0.0002/audio s',
+    )
   })
 })

@@ -37,6 +37,7 @@ import { PageHeader } from '@/components/page-header'
 import { Meter } from '@/components/viz/meter'
 import {
   useCreateKey,
+  useGatewayFeatures,
   useGwKeys,
   useGwMcpServers,
   useGwMcpTools,
@@ -49,7 +50,16 @@ import { formatCompact, formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { FormError } from './gateway-common'
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { diffFields, keyState, parseOptionalNumber, quotaRatio, type KeyState } from './gateway-utils'
+import {
+  diffFields,
+  keyState,
+  modelCapabilities,
+  parseOptionalNumber,
+  quotaRatio,
+  TOKEN_QUOTA_MEDIA_HINT,
+  type KeyState,
+} from './gateway-utils'
+import { CapabilityBadges } from './capability-controls'
 import { defaultKeyValues, keyFormSchema, type KeyFormValues } from './gateway-forms'
 
 const STATE_CLASS: Record<KeyState, string> = {
@@ -300,6 +310,7 @@ function KeyForm({
   const update = useUpdateKey(gateway)
   const models = useGwModels(gateway)
   const servers = useGwMcpServers(gateway)
+  const { media } = useGatewayFeatures(gateway)
   const form = useForm<KeyFormValues>({
     resolver: zodResolver(keyFormSchema) as unknown as Resolver<KeyFormValues>,
     defaultValues: defaultKeyValues(apiKey),
@@ -314,6 +325,7 @@ function KeyForm({
   const error = create.error ?? update.error
   // Granted names that are no longer published stay visible so they can be removed.
   const modelNames = [...new Set([...(models.data ?? []).map((m) => m.public_name), ...granted])].sort()
+  const modelByName = new Map((models.data ?? []).map((m) => [m.public_name, m]))
 
   const submit = handleSubmit((values) => {
     const payload = {
@@ -383,6 +395,7 @@ function KeyForm({
                   onCheckedChange={(c) => setValue('models', c ? [...granted, m] : granted.filter((x) => x !== m))}
                 />
                 <span className="font-mono text-xs">{m}</span>
+                {media && modelByName.has(m) && <CapabilityBadges capabilities={modelCapabilities(modelByName.get(m))} />}
                 {!models.data?.some((x) => x.public_name === m) && models.data && (
                   <Badge variant="outline" className="text-muted-foreground">
                     not published
@@ -430,6 +443,7 @@ function KeyForm({
           {formatNumber(apiKey.tokens_used, 0)} tokens used so far count against the quota.
         </p>
       )}
+      {media && <p className="text-muted-foreground text-xs">{TOKEN_QUOTA_MEDIA_HINT}</p>}
 
       <FormError error={error} />
       <DialogFooter>

@@ -39,11 +39,13 @@ import {
   useCreateModel,
   useDeleteEndpoint,
   useDiscover,
+  useGatewayFeatures,
   useGwEndpoints,
   useGwModels,
   useUpdateEndpoint,
 } from '@/api/gateways'
-import type { GwDiscoverOut, GwEndpoint, GwEndpointPatch } from '@/api/gateway-types'
+import type { GwCapability, GwDiscoverOut, GwEndpoint, GwEndpointPatch } from '@/api/gateway-types'
+import { CapabilityToggle } from './capability-controls'
 import { FormError, LoopbackWarning } from './gateway-common'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ExposeInstanceDialog } from './expose-instance-dialog'
@@ -433,6 +435,8 @@ function DiscoverDialog({
 }
 
 function DiscoverBody({ gateway, endpoint, onDone }: { gateway: string; endpoint: GwEndpoint; onDone: () => void }) {
+  const { media } = useGatewayFeatures(gateway)
+  const [capabilities, setCapabilities] = useState<GwCapability[]>(['chat'])
   const discover = useDiscover(gateway)
   const createModel = useCreateModel(gateway)
   const models = useGwModels(gateway)
@@ -465,6 +469,7 @@ function DiscoverBody({ gateway, endpoint, onDone }: { gateway: string; endpoint
           backend_id: endpoint.id,
           upstream_name: upstream,
           enabled: true,
+          ...(media ? { capabilities } : {}),
         })
         done.push(m.public_name)
       }
@@ -522,6 +527,13 @@ function DiscoverBody({ gateway, endpoint, onDone }: { gateway: string; endpoint
             <Label htmlFor="disc-prefix">Public name prefix</Label>
             <Input id="disc-prefix" value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="Optional" />
           </div>
+          {media && (
+            <div className="space-y-1.5">
+              <Label>Capabilities</Label>
+              <CapabilityToggle value={capabilities} onChange={setCapabilities} invalid={!capabilities.length} />
+              <p className="text-muted-foreground text-xs">Applied to every model published now. Editable per model later.</p>
+            </div>
+          )}
         </>
       )}
       <FormError error={discover.error} />
@@ -530,7 +542,10 @@ function DiscoverBody({ gateway, endpoint, onDone }: { gateway: string; endpoint
           Close
         </Button>
         {result && result.upstream_models.length > 0 && (
-          <Button onClick={() => void publish()} disabled={picked.size === 0 || publishing}>
+          <Button
+            onClick={() => void publish()}
+            disabled={picked.size === 0 || publishing || (media && !capabilities.length)}
+          >
             {publishing ? 'Publishing…' : `Publish ${picked.size}`}
           </Button>
         )}

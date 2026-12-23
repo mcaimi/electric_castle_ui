@@ -23,7 +23,12 @@ import {
 } from '@/components/ui/select'
 import { KeyValues, Mono } from '@/components/common'
 import { StatusBadge } from '@/components/status-badge'
+import { backendFeatures } from '@/api/backends'
+import { useRuntimes } from '@/api/queries'
+import type { GwCapability } from '@/api/gateway-types'
+import { ENGINE_LABEL, runtimeEngine } from '@/features/runtimes/runtime-utils'
 import {
+  gatewayFeatures,
   isUsable,
   useCreateEndpoint,
   useCreateModel,
@@ -33,12 +38,17 @@ import {
 } from '@/api/gateways'
 import { cn } from '@/lib/utils'
 import { FormError, LoopbackWarning } from './gateway-common'
+import { CapabilityToggle } from './capability-controls'
 import { useExposableInstances } from './use-fleet-instances'
 import {
+  defaultCapabilities,
   defaultEndpointName,
   exposedUrls,
+  IMAGE_TIMEOUT_HINT,
   isLoopback,
   normalizeEndpoint,
+  OMNI_CAPABILITY_HINT,
+  parseOptionalNumber,
   type ExposableInstance,
 } from './gateway-utils'
 
@@ -78,6 +88,10 @@ export function ExposeInstanceDialog({
   const [publicNameInput, setPublicNameInput] = useState<string | null>(null)
   const [mode, setMode] = useState<PublishMode>('discover')
   const [prefix, setPrefix] = useState('')
+  // Null means "use the default for the selected instance's engine".
+  const [capsInput, setCapsInput] = useState<GwCapability[] | null>(null)
+  const [timeout, setTimeoutInput] = useState('')
+  const media = gatewayFeatures(usableGateways.find((g) => g.id === gateway)).media
 
   const createEndpoint = useCreateEndpoint(gateway)
   const discover = useDiscover(gateway)
@@ -92,10 +106,22 @@ export function ExposeInstanceDialog({
   const name = nameInput ?? (choice ? defaultEndpointName(choice.backend.id, choice.instance.name) : '')
   const publicName =
     publicNameInput ?? (choice ? (choice.instance.spec.served_model_name ?? choice.instance.spec.model) : '')
+  // The instance's engine comes from its runtime; only 1.1.0 backends report one.
+  const omniBackend = !!choice && backendFeatures(choice.backend).omni
+  const runtimes = useRuntimes(choice?.backend.id ?? '', open && omniBackend)
+  const engine = omniBackend
+    ? runtimeEngine(runtimes.data?.find((r) => r.name === choice.instance.spec.runtime_profile))
+    : 'vllm'
+  const capabilities = capsInput ?? defaultCapabilities(engine)
+  // The timeout field is shown, and sent, only for image models.
+  const showTimeout = media && capabilities.includes('image')
+  const timeoutValue = showTimeout ? parseOptionalNumber(timeout) : undefined
+  const timeoutInvalid = showTimeout && timeout.trim() !== '' && timeoutValue === undefined
 
   const select = (value: string) => {
     setPicked(value)
     setPublicNameInput(null)
+    setCapsInput(null)
   }
 
   const reset = () => {
@@ -104,6 +130,8 @@ export function ExposeInstanceDialog({
     setPublicNameInput(null)
     setMode('discover')
     setPrefix('')
+    setCapsInput(null)
+    setTimeoutInput('')
     createEndpoint.reset()
     discover.reset()
     createModel.reset()
@@ -121,10 +149,14 @@ export function ExposeInstanceDialog({
       base_url: choice.endpoint,
       kind: 'openai_compat',
       enabled: true,
+      ...(timeoutValue !== undefined ? { timeout_seconds: timeoutValue } : {}),
     })
     try {
       if (mode === 'discover') {
-        const r = await discover.mutateAsync({ id: endpoint.id, body: { publish: true, prefix: prefix.trim() } })
+        const r = await discover.mutateAsync({
+          id: endpoint.id,
+          body: { publish: true, prefix: prefix.trim(), ...(media ? { capabilities } : {}) },
+        })
         toast.success(`Exposed ${choice.instance.name}`, {
           description: r.published.length
             ? `Published ${r.published.join(', ')}`
@@ -136,6 +168,7 @@ export function ExposeInstanceDialog({
           backend_id: endpoint.id,
           upstream_name: choice.instance.spec.served_model_name ?? choice.instance.spec.model,
           enabled: true,
+          ...(media ? { capabilities } : {}),
         })
         toast.success(`Exposed ${choice.instance.name}`, { description: `Published ${m.public_name}` })
       }
@@ -230,6 +263,7 @@ export function ExposeInstanceDialog({
                   ['Backend', choice.backend.name],
                   ['Status', <StatusBadge status={choice.instance.status} />],
                   ['Model', <Mono>{choice.instance.spec.model}</Mono>],
+                  ...(omniBackend ? ([['Engine', ENGINE_LABEL[engine]]] as [string, string][]) : []),
                   ['Endpoint', <Mono>{choice.endpoint}</Mono>],
                 ]}
               />
@@ -292,6 +326,33 @@ export function ExposeInstanceDialog({
             )}
           </div>
 
+          {media && (
+            <div className="space-y-1.5">
+              <Label>Capabilities</Label>
+              <CapabilityToggle value={capabilities} onChange={setCapsInput} invalid={!!choice && !capabilities.length} />
+              <p className="text-muted-foreground text-xs">
+                {engine === 'vllm-omni' ? OMNI_CAPABILITY_HINT : 'What clients may call the published models for.'}
+              </p>
+            </div>
+          )}
+
+          {showTimeout && (
+            <div className="space-y-1.5">
+              <Label htmlFor="expose-timeout">Upstream timeout (s)</Label>
+              <Input
+                id="expose-timeout"
+                inputMode="decimal"
+                value={timeout}
+                onChange={(e) => setTimeoutInput(e.target.value)}
+                placeholder="e.g. 600"
+                aria-invalid={timeoutInvalid}
+              />
+              <p className={cn('text-xs', timeoutInvalid ? 'text-destructive' : 'text-muted-foreground')}>
+                {timeoutInvalid ? 'Must be a non-negative number' : IMAGE_TIMEOUT_HINT}
+              </p>
+            </div>
+          )}
+
           <FormError error={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close}>
@@ -300,7 +361,14 @@ export function ExposeInstanceDialog({
             <Button
               type="submit"
               disabled={
-                !gateway || !choice || alreadyExposed || !name.trim() || (mode === 'single' && !publicName.trim()) || pending
+                !gateway ||
+                !choice ||
+                alreadyExposed ||
+                !name.trim() ||
+                (mode === 'single' && !publicName.trim()) ||
+                (media && !capabilities.length) ||
+                timeoutInvalid ||
+                pending
               }
             >
               {pending ? 'Exposing…' : 'Expose'}

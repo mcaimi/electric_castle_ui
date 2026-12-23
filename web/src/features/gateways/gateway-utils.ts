@@ -1,6 +1,55 @@
-import type { BackendStatus, InstanceView } from '@/api/types'
-import type { GatewayStatus, GwEndpoint, GwKey, GwUsageRow } from '@/api/gateway-types'
+import type { BackendStatus, InstanceView, RuntimeEngine } from '@/api/types'
+import type {
+  GatewayStatus,
+  GwCapability,
+  GwEndpoint,
+  GwKey,
+  GwModel,
+  GwUsageRow,
+} from '@/api/gateway-types'
 import { canon } from '@/lib/diff'
+import { formatNumber } from '@/lib/format'
+
+// --- model capabilities ------------------------------------------------------
+
+export const CAPABILITIES: readonly GwCapability[] = ['chat', 'image', 'speech']
+
+export const CAPABILITY_LABEL: Record<GwCapability, string> = { chat: 'Chat', image: 'Image', speech: 'Speech' }
+
+export function sortCapabilities(caps: readonly GwCapability[]): GwCapability[] {
+  return CAPABILITIES.filter((c) => caps.includes(c))
+}
+
+/** A model's capabilities in canonical order; gateways before 0.2.0 only serve chat. */
+export function modelCapabilities(m: Pick<GwModel, 'capabilities'> | undefined): GwCapability[] {
+  return sortCapabilities(m?.capabilities?.length ? m.capabilities : ['chat'])
+}
+
+/**
+ * Capabilities preselected when publishing an instance. vLLM serves chat; a vllm-omni model may
+ * do chat, images or speech and the manager doesn't say which, so the user has to pick.
+ */
+export function defaultCapabilities(engine: RuntimeEngine): GwCapability[] {
+  return engine === 'vllm-omni' ? [] : ['chat']
+}
+
+/** Current gateway behaviour: token quotas don't meter media, but an exhausted quota blocks it. */
+export const TOKEN_QUOTA_MEDIA_HINT =
+  'The token quota limits chat tokens only; image and speech requests are limited by requests per minute. A key whose token quota is used up is refused all requests.'
+
+export const OMNI_CAPABILITY_HINT =
+  'vLLM-Omni instance: pick what the model serves. Omni chat (Qwen3-Omni): Chat · image diffusion: Image · TTS: Speech.'
+
+export const IMAGE_TIMEOUT_HINT =
+  "Image generation can outlast the gateway's default upstream timeout (120s). Blank: gateway default."
+
+/** `$0.04/image · $0.0002/audio s`, or null when the model has no unit price. */
+export function unitPriceLabel(m: Pick<GwModel, 'price_per_image' | 'price_per_audio_second'>): string | null {
+  const parts: string[] = []
+  if (m.price_per_image != null) parts.push(`$${formatNumber(m.price_per_image, 4)}/image`)
+  if (m.price_per_audio_second != null) parts.push(`$${formatNumber(m.price_per_audio_second, 6)}/audio s`)
+  return parts.length ? parts.join(' · ') : null
+}
 
 // --- gateway state -------------------------------------------------------------
 

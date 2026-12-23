@@ -9,7 +9,12 @@ export type GwEndpointIn = Schemas['BackendIn']
 export type GwEndpointPatch = Schemas['BackendPatch']
 export type GwDiscoverIn = Schemas['DiscoverIn']
 export type GwDiscoverOut = Schemas['DiscoverOut']
-export type GwModel = Schemas['AdminModelOut']
+export type GwCapability = NonNullable<Schemas['ModelIn']['capabilities']>[number]
+/**
+ * The output schema types `capabilities` as `string[]`; it holds the same literals as the input.
+ * Optional because gateways before 0.2.0 don't send it (see `modelCapabilities`).
+ */
+export type GwModel = Omit<Schemas['AdminModelOut'], 'capabilities'> & { capabilities?: GwCapability[] }
 export type GwModelIn = Schemas['ModelIn']
 export type GwModelPatch = Schemas['ModelPatch']
 export type GwKey = Schemas['KeyOut']

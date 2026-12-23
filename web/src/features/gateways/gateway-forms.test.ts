@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   endpointFormSchema,
   keyFormSchema,
+  defaultModelValues,
   mcpFormSchema,
   modelFormSchema,
+  modelPayload,
   toLocalInput,
   URL_PATTERN,
 } from './gateway-forms'
@@ -49,9 +51,12 @@ describe('modelFormSchema', () => {
     public_name: 'big-model',
     endpoint_id: '3',
     upstream_name: 'meta/Llama-3',
+    capabilities: ['chat' as const],
     context_window: '8192',
     input_price: '0.5',
     output_price: '',
+    image_price: '',
+    audio_price: '',
     enabled: false,
   }
 
@@ -73,6 +78,74 @@ describe('modelFormSchema', () => {
 
   it('rejects negative prices', () => {
     expect(modelFormSchema.safeParse({ ...valid, input_price: '-0.5' }).success).toBe(false)
+    expect(modelFormSchema.safeParse({ ...valid, image_price: '-1' }).success).toBe(false)
+    expect(modelFormSchema.safeParse({ ...valid, audio_price: 'x' }).success).toBe(false)
+  })
+
+  it('requires at least one capability', () => {
+    expect(modelFormSchema.safeParse({ ...valid, capabilities: [] }).success).toBe(false)
+    expect(modelFormSchema.safeParse({ ...valid, capabilities: ['image', 'speech'] }).success).toBe(true)
+  })
+
+  it('seeds capabilities and unit prices from the model', () => {
+    const v = defaultModelValues(
+      {
+        id: 1,
+        public_name: 'tts',
+        backend_id: 2,
+        upstream_name: 'u',
+        context_window: null,
+        input_price_per_mtok: null,
+        output_price_per_mtok: null,
+        price_per_image: null,
+        price_per_audio_second: 0.0002,
+        capabilities: ['speech'],
+        enabled: true,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+      [],
+    )
+    expect(v.capabilities).toEqual(['speech'])
+    expect(v.audio_price).toBe('0.0002')
+    // Gateways before 0.2.0 send no capabilities: every model is a chat model.
+    expect(defaultModelValues(null, []).capabilities).toEqual(['chat'])
+  })
+})
+
+describe('modelPayload', () => {
+  const values = {
+    public_name: ' img ',
+    endpoint_id: '3',
+    upstream_name: 'z-image',
+    capabilities: ['image' as const, 'chat' as const],
+    context_window: '',
+    input_price: '0.5',
+    output_price: '',
+    image_price: '0.04',
+    audio_price: '0.001',
+    enabled: true,
+  }
+
+  it('sends capabilities in canonical order and keeps prices of unticked capabilities', () => {
+    expect(modelPayload(values, true)).toEqual({
+      public_name: 'img',
+      backend_id: 3,
+      upstream_name: 'z-image',
+      context_window: null,
+      input_price_per_mtok: 0.5,
+      output_price_per_mtok: null,
+      enabled: true,
+      capabilities: ['chat', 'image'],
+      price_per_image: 0.04,
+      price_per_audio_second: 0.001,
+    })
+  })
+
+  it('leaves capability and unit-price fields out for gateways before 0.2.0', () => {
+    const p = modelPayload(values, false)
+    expect(p).not.toHaveProperty('capabilities')
+    expect(p).not.toHaveProperty('price_per_image')
+    expect(p).not.toHaveProperty('price_per_audio_second')
   })
 })
 

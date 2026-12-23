@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import { unwrap } from './client'
 import { fetchGateways, gatewayClient } from './gateway-client'
 import { POLL } from '@/lib/poll'
+import { versionAtLeast } from '@/lib/version'
 import type {
   GatewayStatus,
   GwDiscoverIn,
@@ -19,6 +20,7 @@ import type {
   GwKeyPatch,
   GwMcpServerIn,
   GwMcpServerPatch,
+  GwModel,
   GwModelIn,
   GwModelPatch,
   GwUsageQuery,
@@ -49,6 +51,20 @@ export function useGateway(gatewayId: string): GatewayStatus | undefined {
   return data?.find((g) => g.id === gatewayId)
 }
 
+/** Gateway features that depend on its version. */
+export interface GatewayFeatures {
+  /** Model capabilities, image/speech endpoints, unit prices and media usage (0.2.0). */
+  media: boolean
+}
+
+export function gatewayFeatures(g: GatewayStatus | undefined): GatewayFeatures {
+  return { media: versionAtLeast(g?.version, '0.2.0') }
+}
+
+export function useGatewayFeatures(gatewayId: string): GatewayFeatures {
+  return gatewayFeatures(useGateway(gatewayId))
+}
+
 /** Admin calls only make sense once the control plane's admin key is accepted. */
 export function isUsable(g: GatewayStatus | undefined): boolean {
   return !!g && g.reachable && g.authorized
@@ -67,7 +83,7 @@ export function endpointsQuery(g: string) {
 export function modelsQuery(g: string) {
   return {
     queryKey: gatewayKeys.models(g),
-    queryFn: () => unwrap(gatewayClient(g).GET('/admin/models')),
+    queryFn: async () => (await unwrap(gatewayClient(g).GET('/admin/models'))) as GwModel[],
     refetchInterval: POLL.gatewayList,
   }
 }

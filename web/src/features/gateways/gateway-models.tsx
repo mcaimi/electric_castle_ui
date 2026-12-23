@@ -36,6 +36,7 @@ import {
   useGwEndpoints,
   useGwKeys,
   useGwModels,
+  useGatewayFeatures,
   useGwUpstreamModels,
   useUpdateModel,
 } from '@/api/gateways'
@@ -43,8 +44,9 @@ import type { GwEndpoint, GwModel, GwModelPatch } from '@/api/gateway-types'
 import { formatNumber } from '@/lib/format'
 import { FormError } from './gateway-common'
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { diffFields, parseOptionalNumber } from './gateway-utils'
-import { defaultModelValues, modelFormSchema, type ModelFormValues } from './gateway-forms'
+import { diffFields, modelCapabilities, unitPriceLabel } from './gateway-utils'
+import { defaultModelValues, modelFormSchema, modelPayload, type ModelFormValues } from './gateway-forms'
+import { CapabilityBadges, CapabilityToggle } from './capability-controls'
 
 const price = (v: number | null) => (v == null ? '—' : `$${formatNumber(v, 4)}`)
 
@@ -55,6 +57,8 @@ export function GatewayModelsPage() {
   const keys = useGwKeys(gateway)
   const update = useUpdateModel(gateway)
   const del = useDeleteModel(gateway)
+  const { media } = useGatewayFeatures(gateway)
+  const columns = media ? 11 : 9
   const [editing, setEditing] = useState<GwModel | 'new' | null>(null)
   const [deleting, setDeleting] = useState<GwModel | null>(null)
   const endpointOf = (id: number) => endpoints.data?.find((e) => e.id === id)
@@ -83,9 +87,11 @@ export function GatewayModelsPage() {
                 <TableHead>Public name</TableHead>
                 <TableHead>Endpoint</TableHead>
                 <TableHead>Upstream model</TableHead>
+                {media && <TableHead>Capabilities</TableHead>}
                 <TableHead className="text-right">Context</TableHead>
                 <TableHead className="text-right">Input $/Mtok</TableHead>
                 <TableHead className="text-right">Output $/Mtok</TableHead>
+                {media && <TableHead className="text-right">Unit price</TableHead>}
                 <TableHead>Created</TableHead>
                 <TableHead>Enabled</TableHead>
                 <TableHead className="w-10" />
@@ -94,7 +100,7 @@ export function GatewayModelsPage() {
             <TableBody>
               {models.data?.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={9} className="text-muted-foreground h-20 text-center">
+                  <TableCell colSpan={columns} className="text-muted-foreground h-20 text-center">
                     No published models.{' '}
                     {endpoints.data?.length ? (
                       'Publish one, or discover them from an endpoint.'
@@ -106,65 +112,75 @@ export function GatewayModelsPage() {
                   </TableCell>
                 </TableRow>
               )}
-              {models.data?.map((m) => (
-                <TableRow key={m.id} className={m.enabled ? undefined : 'opacity-60'}>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-1">
-                      <Mono className="font-medium">{m.public_name}</Mono>
-                      <CopyButton value={m.public_name} label="Copy name" />
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <Link to="/g/$gateway/endpoints" params={{ gateway }} className="hover:underline">
-                      {endpointOf(m.backend_id)?.name ?? `#${m.backend_id}`}
-                    </Link>
-                  </TableCell>
-                  <TableCell>
-                    <Mono>{m.upstream_name}</Mono>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatNumber(m.context_window, 0)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{price(m.input_price_per_mtok)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{price(m.output_price_per_mtok)}</TableCell>
-                  <TableCell className="text-sm">
-                    <RelativeTime iso={m.created_at} />
-                  </TableCell>
-                  <TableCell>
-                    <Switch
-                      checked={m.enabled}
-                      aria-label={m.enabled ? `Disable ${m.public_name}` : `Enable ${m.public_name}`}
-                      disabled={update.isPending}
-                      onCheckedChange={(enabled) =>
-                        update.mutate(
-                          { id: m.id, name: m.public_name, patch: { enabled } },
-                          // Row toggle: report failure by toast (no inline surface).
-                          { onError: (err) => toast.error(`Failed to update ${m.public_name}`, { description: err.message }) },
-                        )
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${m.public_name}`}>
-                          <MoreHorizontal />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem asChild>
-                          <Link to="/g/$gateway/usage" params={{ gateway }} search={{ model: m.public_name }}>
-                            Usage
-                          </Link>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => setEditing(m)}>Edit…</DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(m)}>
-                          Delete…
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {models.data?.map((m) => {
+                // Token prices only apply to chat; media-only models show a dash.
+                const chat = !media || modelCapabilities(m).includes('chat')
+                return (
+                  <TableRow key={m.id} className={m.enabled ? undefined : 'opacity-60'}>
+                    <TableCell>
+                      <span className="inline-flex items-center gap-1">
+                        <Mono className="font-medium">{m.public_name}</Mono>
+                        <CopyButton value={m.public_name} label="Copy name" />
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <Link to="/g/$gateway/endpoints" params={{ gateway }} className="hover:underline">
+                        {endpointOf(m.backend_id)?.name ?? `#${m.backend_id}`}
+                      </Link>
+                    </TableCell>
+                    <TableCell>
+                      <Mono>{m.upstream_name}</Mono>
+                    </TableCell>
+                    {media && (
+                      <TableCell>
+                        <CapabilityBadges capabilities={modelCapabilities(m)} />
+                      </TableCell>
+                    )}
+                    <TableCell className="text-right tabular-nums">{chat ? formatNumber(m.context_window, 0) : '—'}</TableCell>
+                    <TableCell className="text-right tabular-nums">{chat ? price(m.input_price_per_mtok) : '—'}</TableCell>
+                    <TableCell className="text-right tabular-nums">{chat ? price(m.output_price_per_mtok) : '—'}</TableCell>
+                    {media && <TableCell className="text-right text-sm tabular-nums">{unitPriceLabel(m) ?? '—'}</TableCell>}
+                    <TableCell className="text-sm">
+                      <RelativeTime iso={m.created_at} />
+                    </TableCell>
+                    <TableCell>
+                      <Switch
+                        checked={m.enabled}
+                        aria-label={m.enabled ? `Disable ${m.public_name}` : `Enable ${m.public_name}`}
+                        disabled={update.isPending}
+                        onCheckedChange={(enabled) =>
+                          update.mutate(
+                            { id: m.id, name: m.public_name, patch: { enabled } },
+                            // Row toggle: report failure by toast (no inline surface).
+                            { onError: (err) => toast.error(`Failed to update ${m.public_name}`, { description: err.message }) },
+                          )
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${m.public_name}`}>
+                            <MoreHorizontal />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem asChild>
+                            <Link to="/g/$gateway/usage" params={{ gateway }} search={{ model: m.public_name }}>
+                              Usage
+                            </Link>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => setEditing(m)}>Edit…</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(m)}>
+                            Delete…
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
         </Card>
@@ -177,6 +193,7 @@ export function GatewayModelsPage() {
               gateway={gateway}
               model={editing === 'new' ? null : editing}
               endpoints={endpoints.data ?? []}
+              media={media}
               onDone={() => setEditing(null)}
             />
           )}
@@ -207,11 +224,14 @@ function ModelForm({
   gateway,
   model,
   endpoints,
+  media,
   onDone,
 }: {
   gateway: string
   model: GwModel | null
   endpoints: GwEndpoint[]
+  /** The gateway supports capabilities and unit prices (0.2.0). */
+  media: boolean
   onDone: () => void
 }) {
   const create = useCreateModel(gateway)
@@ -228,17 +248,12 @@ function ModelForm({
   const upstreamModels = useGwUpstreamModels(gateway, endpointId ? Number(endpointId) : null)
   const suggestions = upstreamModels.data ?? []
   const error = create.error ?? update.error
+  const capabilities = useWatch({ control, name: 'capabilities' })
+  // Without capability support every model is a chat model.
+  const has = (c: 'chat' | 'image' | 'speech') => (media ? capabilities.includes(c) : c === 'chat')
 
   const submit = handleSubmit((values) => {
-    const payload = {
-      public_name: values.public_name.trim(),
-      backend_id: Number(values.endpoint_id),
-      upstream_name: values.upstream_name.trim(),
-      context_window: parseOptionalNumber(values.context_window, true) ?? null,
-      input_price_per_mtok: parseOptionalNumber(values.input_price) ?? null,
-      output_price_per_mtok: parseOptionalNumber(values.output_price) ?? null,
-      enabled: values.enabled,
-    }
+    const payload = modelPayload(values, media)
     if (!model) {
       create.mutate(payload, {
         // Create toasts live at the call site (the hook is shared with flows
@@ -250,7 +265,9 @@ function ModelForm({
       })
       return
     }
-    const patch = diffFields<GwModelPatch>(model, payload)
+    // Compare against canonical capabilities so a server-side order difference isn't a change.
+    const before = { ...model, capabilities: modelCapabilities(model) }
+    const patch = diffFields<GwModelPatch>(before as GwModelPatch, payload)
     if (Object.keys(patch).length === 0) return onDone()
     update.mutate({ id: model.id, name: model.public_name, patch }, { onSuccess: onDone })
   })
@@ -309,35 +326,78 @@ function ModelForm({
           </datalist>
         </Field>
       </div>
-      <div className="grid grid-cols-3 gap-4">
-        <Field label="Context window" error={errors.context_window?.message}>
-          <Input
-            id="m-ctx"
-            inputMode="numeric"
-            {...register('context_window')}
-            placeholder="—"
-            aria-invalid={!!errors.context_window}
+      {media && (
+        <Field
+          label="Capabilities"
+          error={errors.capabilities?.message}
+          hint="Chat: /v1/responses · Image: /v1/images/* · Speech: /v1/audio/speech"
+        >
+          <Controller
+            control={control}
+            name="capabilities"
+            render={({ field }) => (
+              <CapabilityToggle value={field.value} onChange={field.onChange} invalid={!!errors.capabilities} />
+            )}
           />
         </Field>
-        <Field label="Input $/Mtok" error={errors.input_price?.message}>
-          <Input
-            id="m-in"
-            inputMode="decimal"
-            {...register('input_price')}
-            placeholder="—"
-            aria-invalid={!!errors.input_price}
-          />
-        </Field>
-        <Field label="Output $/Mtok" error={errors.output_price?.message}>
-          <Input
-            id="m-out"
-            inputMode="decimal"
-            {...register('output_price')}
-            placeholder="—"
-            aria-invalid={!!errors.output_price}
-          />
-        </Field>
-      </div>
+      )}
+      {has('chat') && (
+        <div className="grid grid-cols-3 gap-4">
+          <Field label="Context window" error={errors.context_window?.message}>
+            <Input
+              id="m-ctx"
+              inputMode="numeric"
+              {...register('context_window')}
+              placeholder="—"
+              aria-invalid={!!errors.context_window}
+            />
+          </Field>
+          <Field label="Input $/Mtok" error={errors.input_price?.message}>
+            <Input
+              id="m-in"
+              inputMode="decimal"
+              {...register('input_price')}
+              placeholder="—"
+              aria-invalid={!!errors.input_price}
+            />
+          </Field>
+          <Field label="Output $/Mtok" error={errors.output_price?.message}>
+            <Input
+              id="m-out"
+              inputMode="decimal"
+              {...register('output_price')}
+              placeholder="—"
+              aria-invalid={!!errors.output_price}
+            />
+          </Field>
+        </div>
+      )}
+      {(has('image') || has('speech')) && (
+        <div className="grid grid-cols-3 gap-4">
+          {has('image') && (
+            <Field label="$ per image" error={errors.image_price?.message}>
+              <Input
+                id="m-img"
+                inputMode="decimal"
+                {...register('image_price')}
+                placeholder="—"
+                aria-invalid={!!errors.image_price}
+              />
+            </Field>
+          )}
+          {has('speech') && (
+            <Field label="$ per audio second" error={errors.audio_price?.message}>
+              <Input
+                id="m-audio"
+                inputMode="decimal"
+                {...register('audio_price')}
+                placeholder="—"
+                aria-invalid={!!errors.audio_price}
+              />
+            </Field>
+          )}
+        </div>
+      )}
       <div className="flex items-center gap-2">
         <Controller
           control={control}

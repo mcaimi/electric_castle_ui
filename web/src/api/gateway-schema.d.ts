@@ -208,7 +208,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Aggregated token usage */
+        /** Aggregated usage (tokens, images, audio seconds, cost) */
         get: operations["usage_report_admin_usage_get"];
         put?: never;
         post?: never;
@@ -238,6 +238,12 @@ export interface components {
             input_price_per_mtok: number | null;
             /** Output Price Per Mtok */
             output_price_per_mtok: number | null;
+            /** Price Per Image */
+            price_per_image: number | null;
+            /** Price Per Audio Second */
+            price_per_audio_second: number | null;
+            /** Capabilities */
+            capabilities: string[];
             /** Enabled */
             enabled: boolean;
             /**
@@ -331,6 +337,11 @@ export interface components {
              * @default
              */
             prefix: string;
+            /**
+             * Capabilities
+             * @description Capabilities of the published models
+             */
+            capabilities?: ("chat" | "image" | "speech")[];
         };
         /** DiscoverOut */
         DiscoverOut: {
@@ -587,6 +598,21 @@ export interface components {
             /** Output Price Per Mtok */
             output_price_per_mtok?: number | null;
             /**
+             * Price Per Image
+             * @description USD per generated image
+             */
+            price_per_image?: number | null;
+            /**
+             * Price Per Audio Second
+             * @description USD per second of generated audio
+             */
+            price_per_audio_second?: number | null;
+            /**
+             * Capabilities
+             * @description What clients may call the model for: `chat` (`/v1/responses`), `image` (`/v1/images/*`), `speech` (`/v1/audio/speech`)
+             */
+            capabilities?: ("chat" | "image" | "speech")[];
+            /**
              * Enabled
              * @default true
              */
@@ -606,6 +632,21 @@ export interface components {
             input_price_per_mtok?: number | null;
             /** Output Price Per Mtok */
             output_price_per_mtok?: number | null;
+            /**
+             * Price Per Image
+             * @description USD per generated image
+             */
+            price_per_image?: number | null;
+            /**
+             * Price Per Audio Second
+             * @description USD per second of generated audio
+             */
+            price_per_audio_second?: number | null;
+            /**
+             * Capabilities
+             * @description What clients may call the model for: `chat` (`/v1/responses`), `image` (`/v1/images/*`), `speech` (`/v1/audio/speech`)
+             */
+            capabilities?: ("chat" | "image" | "speech")[] | null;
             /** Enabled */
             enabled?: boolean | null;
         };
@@ -624,6 +665,8 @@ export interface components {
             model_name?: string | null;
             /** Day */
             day?: string | null;
+            /** Endpoint */
+            endpoint?: string | null;
             /** Requests */
             requests: number;
             /** Input Tokens */
@@ -648,6 +691,21 @@ export interface components {
              * @description Tokens of requests whose model had no price (not included in `cost`).
              */
             unpriced_tokens: number;
+            /**
+             * Images
+             * @description Images generated
+             */
+            images: number;
+            /**
+             * Audio Seconds
+             * @description Seconds of audio generated
+             */
+            audio_seconds: number;
+            /**
+             * Unpriced Requests
+             * @description Image and audio requests whose model had no unit price (not in `cost`).
+             */
+            unpriced_requests: number;
         } & {
             [key: string]: unknown;
         };
@@ -1650,11 +1708,12 @@ export interface operations {
     usage_report_admin_usage_get: {
         parameters: {
             query?: {
-                group_by?: "key" | "model" | "key_model" | "day";
+                group_by?: "key" | "model" | "key_model" | "day" | "endpoint";
                 api_key_id?: number | null;
                 model?: string | null;
                 since?: string | null;
                 until?: string | null;
+                endpoint?: ("responses" | "images.generations" | "images.edits" | "audio.speech") | null;
             };
             header?: never;
             path?: never;
