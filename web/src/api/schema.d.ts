@@ -271,7 +271,11 @@ export interface paths {
         get: operations["gpus_get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete an absent GPU
+         * @description Remove a GPU or MIG slice that is no longer detected (`present: false`) from the inventory. Deleting a GPU also deletes its absent MIG slices.
+         */
+        delete: operations["gpus_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2122,6 +2126,53 @@ export interface operations {
             };
             /** @description Unknown GPU */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    gpus_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown GPU */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The GPU or one of its slices is present, or it is reserved */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

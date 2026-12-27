@@ -1,4 +1,4 @@
-import { Link, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { ChevronRight, Thermometer, Zap } from 'lucide-react'
 import { useMemo } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -20,6 +20,7 @@ import { useGpu, useGpus, useInstances } from '@/api/queries'
 import { formatBytes, formatNumber, formatRatio } from '@/lib/format'
 import { seriesColorMap } from '@/lib/instance-colors'
 import { GpuMemoryBar, gpuListLegend } from './gpu-memory-bar'
+import { RemoveGpuButton } from './remove-gpu-button'
 
 export function useInstanceColors(backend: string) {
   const { data: instances } = useInstances(backend)
@@ -50,7 +51,7 @@ export function GpusPage() {
                 <TableHead className="w-40">Utilization</TableHead>
                 <TableHead className="text-right">Power</TableHead>
                 <TableHead className="text-right">Temp</TableHead>
-                <TableHead className="w-8" />
+                <TableHead className="w-16" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -102,9 +103,12 @@ export function GpusPage() {
                         : '—'}
                     </TableCell>
                     <TableCell>
-                      <Link to="/b/$backend/gpus/$uuid" params={{ backend, uuid: g.uuid }}>
-                        <ChevronRight className="text-muted-foreground size-4" />
-                      </Link>
+                      <div className="flex items-center justify-end gap-1">
+                        <RemoveGpuButton backend={backend} gpu={g} variant="icon" />
+                        <Link to="/b/$backend/gpus/$uuid" params={{ backend, uuid: g.uuid }}>
+                          <ChevronRight className="text-muted-foreground size-4" />
+                        </Link>
+                      </div>
                     </TableCell>
                   </TableRow>
                 )
@@ -124,6 +128,7 @@ export function GpuDetailPage() {
   const { backend, uuid } = useParams({ from: '/b/$backend/gpus/$uuid' })
   const { data: gpu, isPending, error } = useGpu(backend, uuid)
   const colors = useInstanceColors(backend)
+  const navigate = useNavigate()
 
   if (error) return <ErrorState error={error} />
   if (isPending || !gpu) return <Skeleton className="h-96 rounded-xl" />
@@ -134,7 +139,18 @@ export function GpuDetailPage() {
       <PageHeader
         title={`GPU ${gpu.index} · ${gpu.name}`}
         description={<Mono>{gpu.uuid}</Mono>}
-        actions={!gpu.present && <Badge variant="destructive">Not detected at last startup</Badge>}
+        actions={
+          !gpu.present && (
+            <div className="flex items-center gap-2">
+              <Badge variant="destructive">Not detected at last startup</Badge>
+              <RemoveGpuButton
+                backend={backend}
+                gpu={gpu}
+                afterRemove={() => navigate({ to: '/b/$backend/gpus', params: { backend } })}
+              />
+            </div>
+          )
+        }
       />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">

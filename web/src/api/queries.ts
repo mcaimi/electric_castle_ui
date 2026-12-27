@@ -88,6 +88,26 @@ export function useGpu(backend: string, uuid: string) {
 }
 
 // Versions come from the backend's startup probe; poll fast only while a probe is running.
+export function useDeleteGpu(backend: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { uuid: string; label: string }) =>
+      unwrap(backendClient(backend).DELETE('/api/v1/gpus/{uuid}', { params: { path: { uuid: v.uuid } } })),
+    onSuccess: (_d, v) => {
+      // Deferred one tick so the detail page can navigate away before its query is dropped.
+      const key = queryKeys.gpu(backend, v.uuid)
+      void qc.cancelQueries({ queryKey: key, exact: true })
+      setTimeout(() => qc.removeQueries({ queryKey: key, exact: true }), 0)
+      toast.success(`Removed ${v.label}`)
+    },
+    onError: (e, v) => toast.error(`Removing ${v.label} failed`, { description: e.message }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.gpus(backend), exact: true })
+      void qc.invalidateQueries({ queryKey: queryKeys.summary(backend) })
+    },
+  })
+}
+
 function runtimesPollMs(items: { checked: boolean }[] | undefined): number {
   return items?.some((r) => !r.checked) ? POLL.live : POLL.settled
 }
