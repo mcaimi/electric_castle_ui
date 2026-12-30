@@ -398,12 +398,33 @@ export interface components {
             models: string[];
             /** Mcp Servers */
             mcp_servers: components["schemas"]["McpGrantOut"][];
-            /** Token Quota */
+            /**
+             * Token Quota
+             * @description Lifetime tokens; `null` or 0 = unlimited
+             */
             token_quota: number | null;
             /** Tokens Used */
             tokens_used: number;
-            /** Rpm Limit */
+            /**
+             * Rpm Limit
+             * @description Requests per minute; `null` or 0 = unlimited
+             */
             rpm_limit: number | null;
+            /**
+             * Tpm Limit
+             * @description Tokens per minute; `null` or 0 = unlimited
+             */
+            tpm_limit: number | null;
+            /**
+             * Tpd Limit
+             * @description Tokens per UTC day; `null` or 0 = unlimited
+             */
+            tpd_limit: number | null;
+            /**
+             * Tokens Used Today
+             * @description Tokens used since 00:00 UTC
+             */
+            tokens_used_today: number;
             /** Expires At */
             expires_at: string | null;
             /**
@@ -439,6 +460,10 @@ export interface components {
             token_quota?: number | null;
             /** Rpm Limit */
             rpm_limit?: number | null;
+            /** Tpm Limit */
+            tpm_limit?: number | null;
+            /** Tpd Limit */
+            tpd_limit?: number | null;
             /** Expires At */
             expires_at?: string | null;
         };
@@ -463,12 +488,33 @@ export interface components {
             models: string[];
             /** Mcp Servers */
             mcp_servers: components["schemas"]["McpGrantOut"][];
-            /** Token Quota */
+            /**
+             * Token Quota
+             * @description Lifetime tokens; `null` or 0 = unlimited
+             */
             token_quota: number | null;
             /** Tokens Used */
             tokens_used: number;
-            /** Rpm Limit */
+            /**
+             * Rpm Limit
+             * @description Requests per minute; `null` or 0 = unlimited
+             */
             rpm_limit: number | null;
+            /**
+             * Tpm Limit
+             * @description Tokens per minute; `null` or 0 = unlimited
+             */
+            tpm_limit: number | null;
+            /**
+             * Tpd Limit
+             * @description Tokens per UTC day; `null` or 0 = unlimited
+             */
+            tpd_limit: number | null;
+            /**
+             * Tokens Used Today
+             * @description Tokens used since 00:00 UTC
+             */
+            tokens_used_today: number;
             /** Expires At */
             expires_at: string | null;
             /**
@@ -493,6 +539,10 @@ export interface components {
             token_quota?: number | null;
             /** Rpm Limit */
             rpm_limit?: number | null;
+            /** Tpm Limit */
+            tpm_limit?: number | null;
+            /** Tpd Limit */
+            tpd_limit?: number | null;
             /** Expires At */
             expires_at?: string | null;
             /** Enabled */

@@ -46,16 +46,19 @@ import {
   useUpdateKey,
 } from '@/api/gateways'
 import type { GwKey, GwKeyCreated, GwKeyPatch, GwMcpGrant, GwMcpServer } from '@/api/gateway-types'
-import { formatCompact, formatNumber } from '@/lib/format'
+import { formatCompact } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { FormError } from './gateway-common'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
+  dailyRatio,
   diffFields,
+  KEY_LIMITS_HINT,
   keyState,
   modelCapabilities,
   parseOptionalNumber,
   quotaRatio,
+  rateLimitSummary,
   TOKEN_QUOTA_MEDIA_HINT,
   type KeyState,
 } from './gateway-utils'
@@ -67,6 +70,26 @@ const STATE_CLASS: Record<KeyState, string> = {
   disabled: 'text-muted-foreground',
   expired: 'border-red-500/40 text-red-700 dark:text-red-400',
   exhausted: 'border-amber-500/40 text-amber-700 dark:text-amber-400',
+  throttled: 'border-amber-500/40 text-amber-700 dark:text-amber-400',
+}
+
+const STATE_HINT: Partial<Record<KeyState, string>> = {
+  exhausted: 'Lifetime token quota used up: every request is refused.',
+  throttled: 'Daily token limit reached: requests are refused until 00:00 UTC.',
+}
+
+/** Token usage against an optional limit: a meter when limited, a plain count otherwise. */
+function UsageCell({ used, limit, ratio, label }: { used: number; limit: number | null; ratio: number | null; label: string }) {
+  if (ratio == null)
+    return <span className="text-muted-foreground text-sm">{formatCompact(used)} · no limit</span>
+  return (
+    <div className="space-y-1">
+      <Meter value={ratio} label={label} />
+      <div className="text-muted-foreground text-xs tabular-nums">
+        {formatCompact(used)} / {formatCompact(limit)}
+      </div>
+    </div>
+  )
 }
 
 export function GatewayKeysPage() {
@@ -102,8 +125,14 @@ export function GatewayKeysPage() {
                 <TableHead>State</TableHead>
                 <TableHead>Models</TableHead>
                 <TableHead>MCP</TableHead>
-                <TableHead className="w-40">Token quota</TableHead>
-                <TableHead className="text-right">RPM</TableHead>
+                <TableHead className="w-36">
+                  <Tooltip>
+                    <TooltipTrigger className="underline decoration-dotted underline-offset-4">Tokens today</TooltipTrigger>
+                    <TooltipContent className="text-xs">Since 00:00 UTC, against the daily token limit</TooltipContent>
+                  </Tooltip>
+                </TableHead>
+                <TableHead className="w-36">Lifetime tokens</TableHead>
+                <TableHead>Rate limit</TableHead>
                 <TableHead>Expires</TableHead>
                 <TableHead className="w-10" />
               </TableRow>
@@ -111,14 +140,14 @@ export function GatewayKeysPage() {
             <TableBody>
               {keys.data?.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={9} className="text-muted-foreground h-20 text-center">
+                  <TableCell colSpan={10} className="text-muted-foreground h-20 text-center">
                     No API keys yet.
                   </TableCell>
                 </TableRow>
               )}
               {keys.data?.map((k) => {
                 const state = keyState(k, now)
-                const ratio = quotaRatio(k)
+                const rate = rateLimitSummary(k, formatCompact)
                 return (
                   <TableRow key={k.id} className={state === 'disabled' ? 'opacity-60' : undefined}>
                     <TableCell>
@@ -129,9 +158,20 @@ export function GatewayKeysPage() {
                       <Mono>{k.prefix}…</Mono>
                     </TableCell>
                     <TableCell>
-                      <Badge variant="outline" className={STATE_CLASS[state]}>
-                        {state}
-                      </Badge>
+                      {STATE_HINT[state] ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Badge variant="outline" className={STATE_CLASS[state]}>
+                              {state}
+                            </Badge>
+                          </TooltipTrigger>
+                          <TooltipContent className="text-xs">{STATE_HINT[state]}</TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        <Badge variant="outline" className={STATE_CLASS[state]}>
+                          {state}
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell className="text-sm">
                       {k.allow_all_models ? (
@@ -164,20 +204,24 @@ export function GatewayKeysPage() {
                       )}
                     </TableCell>
                     <TableCell>
-                      {ratio == null ? (
-                        <span className="text-muted-foreground text-sm">
-                          {formatCompact(k.tokens_used)} used · no limit
-                        </span>
-                      ) : (
-                        <div className="space-y-1">
-                          <Meter value={ratio} label={`Token quota used by ${k.name}`} />
-                          <div className="text-muted-foreground text-xs tabular-nums">
-                            {formatCompact(k.tokens_used)} / {formatCompact(k.token_quota)}
-                          </div>
-                        </div>
-                      )}
+                      <UsageCell
+                        used={k.tokens_used_today}
+                        limit={k.tpd_limit}
+                        ratio={dailyRatio(k)}
+                        label={`Daily token limit used by ${k.name}`}
+                      />
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{formatNumber(k.rpm_limit, 0)}</TableCell>
+                    <TableCell>
+                      <UsageCell
+                        used={k.tokens_used}
+                        limit={k.token_quota}
+                        ratio={quotaRatio(k)}
+                        label={`Lifetime token quota used by ${k.name}`}
+                      />
+                    </TableCell>
+                    <TableCell className="text-sm tabular-nums whitespace-nowrap">
+                      {rate ?? <span className="text-muted-foreground">none</span>}
+                    </TableCell>
                     <TableCell className="text-sm">
                       {k.expires_at ? (
                         Date.parse(k.expires_at) > now ? (
@@ -336,6 +380,8 @@ function KeyForm({
       mcp_servers: values.mcp_servers,
       token_quota: parseOptionalNumber(values.quota, true) ?? null,
       rpm_limit: parseOptionalNumber(values.rpm, true) ?? null,
+      tpm_limit: parseOptionalNumber(values.tpm, true) ?? null,
+      tpd_limit: parseOptionalNumber(values.tpd, true) ?? null,
       expires_at: values.expires ? new Date(values.expires).toISOString() : null,
     }
     if (!apiKey) {
@@ -427,22 +473,37 @@ function KeyForm({
         </div>
       </fieldset>
 
-      <div className="grid grid-cols-3 gap-4">
-        <Field label="Token quota" error={errors.quota?.message}>
-          <Input id="k-quota" inputMode="numeric" {...register('quota')} placeholder="Unlimited" aria-invalid={!!errors.quota} />
-        </Field>
-        <Field label="Requests / min" error={errors.rpm?.message}>
-          <Input id="k-rpm" inputMode="numeric" {...register('rpm')} placeholder="Unlimited" aria-invalid={!!errors.rpm} />
-        </Field>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Limits</legend>
+        <p className="text-muted-foreground text-xs">{KEY_LIMITS_HINT}</p>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Requests / min" error={errors.rpm?.message}>
+            <Input id="k-rpm" inputMode="numeric" {...register('rpm')} placeholder="Unlimited" aria-invalid={!!errors.rpm} />
+          </Field>
+          <Field label="Tokens / min" error={errors.tpm?.message}>
+            <Input id="k-tpm" inputMode="numeric" {...register('tpm')} placeholder="Unlimited" aria-invalid={!!errors.tpm} />
+          </Field>
+          <Field
+            label="Tokens / day (UTC)"
+            error={errors.tpd?.message}
+            hint={apiKey ? `${formatCompact(apiKey.tokens_used_today)} used today` : undefined}
+          >
+            <Input id="k-tpd" inputMode="numeric" {...register('tpd')} placeholder="Unlimited" aria-invalid={!!errors.tpd} />
+          </Field>
+          <Field
+            label="Lifetime tokens"
+            error={errors.quota?.message}
+            hint={apiKey ? `${formatCompact(apiKey.tokens_used)} used` : undefined}
+          >
+            <Input id="k-quota" inputMode="numeric" {...register('quota')} placeholder="Unlimited" aria-invalid={!!errors.quota} />
+          </Field>
+        </div>
+      </fieldset>
+      <div className="grid grid-cols-2 gap-4">
         <Field label="Expires">
           <Input id="k-exp" type="datetime-local" {...register('expires')} />
         </Field>
       </div>
-      {apiKey && apiKey.token_quota != null && (
-        <p className="text-muted-foreground text-xs">
-          {formatNumber(apiKey.tokens_used, 0)} tokens used so far count against the quota.
-        </p>
-      )}
       {media && <p className="text-muted-foreground text-xs">{TOKEN_QUOTA_MEDIA_HINT}</p>}
 
       <FormError error={error} />

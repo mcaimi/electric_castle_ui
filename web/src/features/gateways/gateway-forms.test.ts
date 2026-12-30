@@ -158,6 +158,8 @@ describe('keyFormSchema', () => {
     mcp_servers: [{ label: 'tools', allowed_tools: ['a'] }],
     quota: '1000',
     rpm: '',
+    tpm: '20000',
+    tpd: '',
     expires: '',
   }
 
@@ -173,6 +175,9 @@ describe('keyFormSchema', () => {
     expect(keyFormSchema.safeParse({ ...valid, quota: '', rpm: '' }).success).toBe(true)
     expect(keyFormSchema.safeParse({ ...valid, quota: '1.5' }).success).toBe(true) // truncates to 1
     expect(keyFormSchema.safeParse({ ...valid, rpm: '-2' }).success).toBe(false)
+    expect(keyFormSchema.safeParse({ ...valid, tpm: '-1' }).success).toBe(false)
+    expect(keyFormSchema.safeParse({ ...valid, tpd: 'abc' }).success).toBe(false)
+    expect(keyFormSchema.safeParse({ ...valid, tpm: '0', tpd: '500000' }).success).toBe(true)
   })
 })
 

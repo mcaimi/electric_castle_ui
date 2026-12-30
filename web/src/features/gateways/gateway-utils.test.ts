@@ -20,6 +20,9 @@ import {
   isLoopback,
   keyState,
   keysNeedingAttention,
+  dailyRatio,
+  quotaRatio,
+  rateLimitSummary,
   linkEndpoints,
   normalizeEndpoint,
   parseHeaders,
@@ -63,6 +66,9 @@ const key = (over: Partial<GwKey> = {}): GwKey => ({
   token_quota: null,
   tokens_used: 0,
   rpm_limit: null,
+  tpm_limit: null,
+  tpd_limit: null,
+  tokens_used_today: 0,
   expires_at: null,
   created_at: '2026-01-01T00:00:00Z',
   ...over,
@@ -177,20 +183,45 @@ describe('keys', () => {
     expect(keyState(key({ enabled: false }), now)).toBe('disabled')
     expect(keyState(key({ expires_at: '2026-05-01T00:00:00Z' }), now)).toBe('expired')
     expect(keyState(key({ token_quota: 100, tokens_used: 100 }), now)).toBe('exhausted')
+    expect(keyState(key({ tpd_limit: 50, tokens_used_today: 50 }), now)).toBe('throttled')
+    // An exhausted lifetime quota outranks the daily limit.
+    expect(keyState(key({ token_quota: 100, tokens_used: 100, tpd_limit: 50, tokens_used_today: 60 }), now)).toBe(
+      'exhausted',
+    )
   })
 
-  it('flags keys near quota or expiry', () => {
+  it('treats a limit of 0 as unlimited', () => {
+    expect(keyState(key({ token_quota: 0, tokens_used: 5 }), now)).toBe('active')
+    expect(keyState(key({ tpd_limit: 0, tokens_used_today: 5 }), now)).toBe('active')
+    expect(quotaRatio(key({ token_quota: 0 }))).toBeNull()
+    expect(dailyRatio(key({ tpd_limit: 0 }))).toBeNull()
+    expect(rateLimitSummary(key({ rpm_limit: 0, tpm_limit: 0 }), String)).toBeNull()
+  })
+
+  it('computes usage ratios and rate summary', () => {
+    expect(quotaRatio(key({ token_quota: 200, tokens_used: 50 }))).toBe(0.25)
+    expect(dailyRatio(key({ tpd_limit: 100, tokens_used_today: 40 }))).toBe(0.4)
+    expect(rateLimitSummary(key({ rpm_limit: 60 }), String)).toBe('60 req/min')
+    expect(rateLimitSummary(key({ rpm_limit: 60, tpm_limit: 20000 }), String)).toBe('60 req/min · 20000 tok/min')
+  })
+
+  it('flags keys at their daily limit, near a token limit or expiring', () => {
     const out = keysNeedingAttention(
       [
         key({ id: 1, token_quota: 100, tokens_used: 85 }),
         key({ id: 2, expires_at: '2026-06-03T00:00:00Z' }),
         key({ id: 3, token_quota: 100, tokens_used: 10 }),
         key({ id: 4, enabled: false, token_quota: 100, tokens_used: 99 }),
+        key({ id: 5, tpd_limit: 100, tokens_used_today: 90 }),
+        key({ id: 6, tpd_limit: 100, tokens_used_today: 100 }),
+        key({ id: 7, token_quota: 100, tokens_used: 100 }),
       ],
       now,
     )
-    expect(out.map((o) => o.key.id)).toEqual([1, 2])
-    expect(out[0]!.reasons[0]).toMatch(/85%/)
+    expect(out.map((o) => o.key.id)).toEqual([1, 2, 5, 6])
+    expect(out[0]!.reasons[0]).toMatch(/85% of lifetime/)
+    expect(out[2]!.reasons[0]).toMatch(/90% of daily/)
+    expect(out[3]!.reasons[0]).toMatch(/daily token limit reached/)
   })
 })
 

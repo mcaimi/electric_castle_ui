@@ -34,9 +34,13 @@ export function defaultCapabilities(engine: RuntimeEngine): GwCapability[] {
   return engine === 'vllm-omni' ? [] : ['chat']
 }
 
-/** Current gateway behaviour: token quotas don't meter media, but an exhausted quota blocks it. */
+/** Current gateway behaviour: token limits don't meter media, but a tripped token limit blocks it. */
 export const TOKEN_QUOTA_MEDIA_HINT =
-  'The token quota limits chat tokens only; image and speech requests are limited by requests per minute. A key whose token quota is used up is refused all requests.'
+  'Token limits count chat tokens only. Image and speech requests count toward requests per minute and are refused once any token limit is reached.'
+
+/** How the gateway applies a key's limits. */
+export const KEY_LIMITS_HINT =
+  'Checked in this order on every request; blank or 0 means no limit. Exceeding a limit returns 429. Token limits are checked before a request runs, so the request that crosses a limit still completes.'
 
 export const OMNI_CAPABILITY_HINT =
   'vLLM-Omni instance: pick what the model serves. Omni chat (Qwen3-Omni): Chat · image diffusion: Image · TTS: Speech.'
@@ -173,33 +177,64 @@ export function defaultEndpointName(backendId: string, instanceName: string): st
 
 // --- API keys ----------------------------------------------------------------------
 
-export type KeyState = 'active' | 'disabled' | 'expired' | 'exhausted'
+export type KeyState = 'active' | 'disabled' | 'expired' | 'exhausted' | 'throttled'
+
+/** A limit of null or 0 disables that gate. */
+function limitOf(v: number | null | undefined): number | null {
+  return v != null && v > 0 ? v : null
+}
 
 export function keyState(k: GwKey, now = Date.now()): KeyState {
   if (!k.enabled) return 'disabled'
   if (k.expires_at && Date.parse(k.expires_at) <= now) return 'expired'
-  if (k.token_quota != null && k.tokens_used >= k.token_quota) return 'exhausted'
+  const quota = limitOf(k.token_quota)
+  if (quota != null && k.tokens_used >= quota) return 'exhausted'
+  const daily = limitOf(k.tpd_limit)
+  if (daily != null && k.tokens_used_today >= daily) return 'throttled'
   return 'active'
 }
 
+/** Share of the lifetime token quota used, or null when there is no quota. */
 export function quotaRatio(k: GwKey): number | null {
-  if (k.token_quota == null || k.token_quota <= 0) return null
-  return k.tokens_used / k.token_quota
+  const quota = limitOf(k.token_quota)
+  return quota == null ? null : k.tokens_used / quota
+}
+
+/** Share of today's (UTC) token limit used, or null when there is no daily limit. */
+export function dailyRatio(k: GwKey): number | null {
+  const daily = limitOf(k.tpd_limit)
+  return daily == null ? null : k.tokens_used_today / daily
+}
+
+/** Compact summary of the per-minute limits, e.g. "60 req/min · 20K tok/min"; null when neither is set. */
+export function rateLimitSummary(k: GwKey, compact: (n: number) => string): string | null {
+  const parts: string[] = []
+  const rpm = limitOf(k.rpm_limit)
+  const tpm = limitOf(k.tpm_limit)
+  if (rpm != null) parts.push(`${compact(rpm)} req/min`)
+  if (tpm != null) parts.push(`${compact(tpm)} tok/min`)
+  return parts.length ? parts.join(' · ') : null
 }
 
 const WEEK_MS = 7 * 24 * 3600 * 1000
 
-/** Active keys that are about to stop working: quota ≥ 80% or expiring within a week. */
+/**
+ * Keys that have stopped or are about to stop working: daily limit reached, quota or daily
+ * limit ≥ 80%, or expiring within a week.
+ */
 export function keysNeedingAttention(keys: GwKey[], now = Date.now()) {
-  return keys
-    .filter((k) => keyState(k, now) === 'active')
-    .flatMap((k) => {
-      const reasons: string[] = []
-      const q = quotaRatio(k)
-      if (q != null && q >= 0.8) reasons.push(`${Math.round(q * 100)}% of token quota used`)
-      if (k.expires_at && Date.parse(k.expires_at) - now < WEEK_MS) reasons.push('expires soon')
-      return reasons.length ? [{ key: k, reasons }] : []
-    })
+  return keys.flatMap((k) => {
+    const state = keyState(k, now)
+    if (state === 'throttled') return [{ key: k, reasons: ['daily token limit reached, resets 00:00 UTC'] }]
+    if (state !== 'active') return []
+    const reasons: string[] = []
+    const q = quotaRatio(k)
+    if (q != null && q >= 0.8) reasons.push(`${Math.round(q * 100)}% of lifetime token quota used`)
+    const d = dailyRatio(k)
+    if (d != null && d >= 0.8) reasons.push(`${Math.round(d * 100)}% of daily token limit used`)
+    if (k.expires_at && Date.parse(k.expires_at) - now < WEEK_MS) reasons.push('expires soon')
+    return reasons.length ? [{ key: k, reasons }] : []
+  })
 }
 
 // --- usage ---------------------------------------------------------------------------

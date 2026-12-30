@@ -66,7 +66,7 @@ export function GatewayOverviewPage() {
         <Card className="gap-4 py-4 lg:col-span-2">
           <CardHeader className="px-4">
             <CardTitle>Keys needing attention</CardTitle>
-            <CardDescription>Active keys near their token quota or expiring within a week</CardDescription>
+            <CardDescription>Keys at their daily limit, near a token limit or expiring within a week</CardDescription>
           </CardHeader>
           <CardContent className="px-4">
             {attention.length === 0 ? (

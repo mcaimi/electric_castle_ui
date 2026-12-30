@@ -134,6 +134,8 @@ export interface KeyFormValues {
   mcp_servers: GwMcpGrant[]
   quota: string
   rpm: string
+  tpm: string
+  tpd: string
   expires: string
 }
 
@@ -148,6 +150,8 @@ export function defaultKeyValues(apiKey: GwKey | null): KeyFormValues {
     ),
     quota: apiKey?.token_quota?.toString() ?? '',
     rpm: apiKey?.rpm_limit?.toString() ?? '',
+    tpm: apiKey?.tpm_limit?.toString() ?? '',
+    tpd: apiKey?.tpd_limit?.toString() ?? '',
     expires: toLocalInput(apiKey?.expires_at ?? null),
   }
 }
@@ -160,6 +164,8 @@ export const keyFormSchema = z.object({
   mcp_servers: z.array(z.object({ label: z.string(), allowed_tools: z.array(z.string()) })),
   quota: z.string().refine(optionalInt, 'Must be a non-negative number'),
   rpm: z.string().refine(optionalInt, 'Must be a non-negative number'),
+  tpm: z.string().refine(optionalInt, 'Must be a non-negative number'),
+  tpd: z.string().refine(optionalInt, 'Must be a non-negative number'),
   expires: z.string(),
 })
 
